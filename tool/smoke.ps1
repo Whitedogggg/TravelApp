@@ -31,6 +31,8 @@ finally {
     Pop-Location
 }
 
+& (Join-Path $root 'tool\start-postgis.ps1')
+
 $postgis = docker exec travelapp-postgis psql -U postgres -d travelapp -tAc 'SELECT PostGIS_Version();'
 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($postgis)) {
     throw 'PostgreSQL + PostGIS smoke check failed'

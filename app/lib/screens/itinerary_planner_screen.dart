@@ -1,7 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:travelapp/models/itinerary.dart';
+import 'package:travelapp/screens/saved_itineraries_screen.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
+import 'package:travelapp/services/itinerary_snapshot_store.dart';
 import 'package:travelapp/services/review_video_controller.dart';
 import 'package:travelapp/widgets/itinerary_route_map.dart';
 import 'package:travelapp/widgets/review_video_feed.dart';
@@ -12,11 +14,13 @@ class ItineraryPlannerScreen extends StatefulWidget {
     required this.apiClient,
     this.reviewsApiClient,
     this.videoControllerFactory,
+    this.snapshotStore,
   });
 
   final ItineraryApiClient apiClient;
   final PlaceReviewsApiClient? reviewsApiClient;
   final ReviewVideoControllerFactory? videoControllerFactory;
+  final ItinerarySnapshotStore? snapshotStore;
 
   @override
   State<ItineraryPlannerScreen> createState() => _ItineraryPlannerScreenState();
@@ -62,6 +66,61 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
   bool _isLoading = false;
   String? _errorMessage;
   Itinerary? _itinerary;
+  SavedItinerarySnapshot? _reopenedSnapshot;
+  int _savedCount = 0;
+  ItinerarySnapshotStore? _fallbackSnapshotStore;
+
+  ItinerarySnapshotStore get _snapshotStore =>
+      widget.snapshotStore ??
+      (_fallbackSnapshotStore ??= SharedPreferencesItinerarySnapshotStore());
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshSavedCount();
+  }
+
+  Future<void> _refreshSavedCount() async {
+    try {
+      final snapshots = await _snapshotStore.listSnapshots();
+      if (!mounted) return;
+      setState(() {
+        _savedCount = snapshots.length;
+      });
+    } on MissingPluginException {
+      // Widget tests without SharedPreferences mock or custom store keep count 0.
+    } catch (_) {
+      // Non-fatal: planner remains usable even if local count cannot be preloaded.
+    }
+  }
+
+  Future<void> _saveCurrentItineraryOffline() async {
+    final current = _itinerary;
+    if (current == null) return;
+    await _snapshotStore.saveSnapshot(current);
+    await _refreshSavedCount();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Đã lưu snapshot Itinerary offline trên thiết bị.'),
+      ),
+    );
+  }
+
+  Future<void> _openSavedItineraries() async {
+    final selected = await Navigator.of(context).push<SavedItinerarySnapshot>(
+      MaterialPageRoute<SavedItinerarySnapshot>(
+        builder: (_) => SavedItinerariesScreen(snapshotStore: _snapshotStore),
+      ),
+    );
+    await _refreshSavedCount();
+    if (!mounted || selected == null) return;
+    setState(() {
+      _itinerary = selected.itinerary;
+      _reopenedSnapshot = selected;
+      _errorMessage = null;
+    });
+  }
 
   Future<void> _submit() async {
     setState(() {
@@ -84,6 +143,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
       if (!mounted) return;
       setState(() {
         _itinerary = result;
+        _reopenedSnapshot = null;
       });
     } catch (err) {
       if (!mounted) return;
@@ -102,7 +162,25 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('TravelApp')),
+      appBar: AppBar(
+        title: const Text('TravelApp'),
+        actions: [
+          TextButton.icon(
+            onPressed: _openSavedItineraries,
+            icon: const Icon(Icons.bookmarks_outlined),
+            label: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Đã lưu'),
+                if (_savedCount > 0) ...[
+                  const SizedBox(width: 4),
+                  Text('($_savedCount)'),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -361,19 +439,79 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
     );
   }
 
+  Widget _buildOfflineScopeBanner(
+    BuildContext context,
+    SavedItinerarySnapshot snapshot,
+  ) {
+    final theme = Theme.of(context);
+    return Card(
+      color: theme.colorScheme.secondaryContainer,
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              Icons.offline_pin_outlined,
+              color: theme.colorScheme.onSecondaryContainer,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Đang xem snapshot offline (lưu lúc ${formatSnapshotTimestamp(snapshot.savedAt)})',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: theme.colorScheme.onSecondaryContainer,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Itinerary đã lưu mở trực tiếp không gọi AI/tạo lại; BudgetMode, chi phí ước tính và tóm tắt Review được giữ nguyên. '
+                    'Phạm vi offline chỉ giới hạn trong Itinerary đã lưu (link video/MXH và dữ liệu trực tiếp cần mạng; không đồng bộ máy chủ trong MVP).',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSecondaryContainer,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildItineraryView(BuildContext context, Itinerary itinerary) {
+    final reopened = _reopenedSnapshot;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (reopened != null) _buildOfflineScopeBanner(context, reopened),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '${itinerary.destinationName} • ${itinerary.daysCount} ngày',
-                  style: Theme.of(context).textTheme.titleLarge,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${itinerary.destinationName} • ${itinerary.daysCount} ngày',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: _saveCurrentItineraryOffline,
+                      icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+                      label: const Text('Lưu offline'),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 4),
                 Text(

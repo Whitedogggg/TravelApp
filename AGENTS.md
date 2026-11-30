@@ -1,58 +1,27 @@
 # AGENTS.md
 
-## Trạng thái dự án
+## Môi trường & lệnh kiểm tra
 
-MVP vertical slice Đà Lạt (tickets 01–03) đã dựng: app Flutter (`app/`, iOS + Android), backend Rust (`backend/`, lắng nghe `0.0.0.0:3000`; Android emulator kết nối qua `10.0.2.2:3000`), và PostgreSQL + PostGIS container `travelapp-postgis`. Không thêm pgvector/Redis mặc định.
-
-### Lệnh build, lint, test
+- **Client**: `app/` (Flutter, iOS + Android). **Backend**: `backend/` (Rust, `0.0.0.0:3000`; Android emulator dùng `10.0.2.2:3000`). **DB**: PostgreSQL + PostGIS container `travelapp-postgis` (chưa dùng `pgvector`/`Redis` theo ADR-0003).
+- **Liệt kê file nguồn**: Dùng `rg --files` (hoặc bỏ qua `backend/target/`, `app/build/`, `.dart_tool/`) để tránh quét nhầm build artifacts.
+- **SQL migrations (`backend/migrations/*.sql`)**: Bắt buộc dùng LF (`\n`). Trên Windows, đổi CRLF→LF ngay sau khi tạo file trước khi chạy `sqlx::migrate!`.
 
 ```powershell
-# App Flutter (từ app/)
-flutter analyze
-flutter test
-flutter build apk --debug
-flutter build apk
-# iOS cần macOS + Xcode để verify/build:
-flutter build ios
+# Inner loop nhanh (bỏ qua build APK ~40s; chạy LF + glossary + PostGIS + analyze + flutter test + fmt + clippy + cargo test)
+powershell -NoProfile -ExecutionPolicy Bypass -File tool\smoke.ps1 -Fast
 
-# Backend Rust (từ backend/)
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-cargo run
-
-# PostgreSQL + PostGIS smoke
-docker exec travelapp-postgis psql -U postgres -d travelapp -c "SELECT PostGIS_Version();"
-
-# Full smoke suite (từ repo root; Windows PowerShell)
+# Full smoke suite (thêm flutter build apk --debug; chạy trước khi hoàn tất ticket)
 powershell -NoProfile -ExecutionPolicy Bypass -File tool\smoke.ps1
+
+# App Flutter (từ app/) / Backend Rust (từ backend/)
+flutter analyze; flutter test; flutter build apk --debug   # iOS cần macOS + Xcode: flutter build ios
+cargo fmt --check; cargo clippy --all-targets -- -D warnings; cargo test; cargo run
 ```
 
-## Kiến trúc (đã chốt trong ADR)
+## Navigation pointers
 
-TravelApp sinh `Itinerary` du lịch tự túc tại Việt Nam cho một `Destination` theo trục `BudgetMode`, dựa trên dữ liệu `Place` + `Review` đã làm sạch. Dùng đúng thuật ngữ trong `GLOSSARY.md` cho code và tài liệu.
-
-- **Client**: Flutter (Dart), một codebase cho iOS + Android (ADR-0001).
-- **Backend**: Rust; các type `serde` là hợp đồng API với client Flutter.
-- **Dữ liệu**: PostgreSQL + PostGIS cho truy vấn toạ độ `Place`. pgvector và Redis hoãn lại cho đến khi đo được nhu cầu thật (ADR-0003), nên đừng mặc định thêm.
-- **Ingestion chạy offline**: `/generate` chỉ đọc các bản ghi `Place`/`ReviewChunk` đã pre-index. Việc lấy dữ liệu từ mạng xã hội/video, khử trùng lặp và embedding chạy ở background worker riêng, dùng nguồn/API được phép (không scrape vi phạm ToS), lưu link gốc + attribution (ADR-0002).
-- **Rào chắn cho AI**: LLM chỉ được chọn và sắp xếp các `place_id` có sẵn trong DB; không bao giờ tự bịa tên, toạ độ hay giá. Server Rust validate kết quả và tính lại tổng `est_cost` trước khi trả về. Lịch trình `saving` và `comfort` phải khác nhau thật sự (ADR-0004).
-- **Enum ngân sách**: `BudgetMode` = `saving|comfort` (lựa chọn của `Traveler`); `BudgetTier` = `saving|moderate|comfort` (mức giá của một `Place`). Không được nhầm lẫn hai thứ này.
-
-## Agent skills
-
-### Issue tracker
-
-Issue được lưu dưới dạng file markdown trong `.scratch/<feature>/`. Xem `docs/agents/issue-tracker.md`.
-
-### Nhãn triage
-
-Dùng bộ năm nhãn mặc định (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix). Xem `docs/agents/triage-labels.md`.
-
-### Tài liệu domain
-
-Single-context: một `GLOSSARY.md` + `docs/adr/` ở gốc repo. Xem `docs/agents/domain.md`.
-
-### Coding standards
-
-Quy chuẩn review & thiết kế Rust↔Flutter: xem `docs/agents/coding-standards.md`.
+- **Ngôn ngữ domain & quyết định kiến trúc**: Đọc [GLOSSARY.md](GLOSSARY.md) (tránh mọi từ `_Avoid_`, phân biệt `BudgetMode` vs `BudgetTier`) và [docs/adr/](docs/adr/) trước khi khám phá code (chi tiết quy ước đọc: [docs/agents/domain.md](docs/agents/domain.md)).
+- **Spec & pre-agreed TDD seams**: Xem [spec.md](.scratch/self-guided-vietnam-travel/spec.md) (mục `Testing Decisions` định nghĩa core seam `POST /api/itineraries/generate` + subordinate Flutter/worker seams).
+- **Issue tracker & nhãn triage**: Ticket lưu trong `.scratch/<feature>/issues/`; xem [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md) và [docs/agents/triage-labels.md](docs/agents/triage-labels.md).
+- **Coding standards (cho `/code-review` & thiết kế Rust↔Flutter)**: Xem [docs/agents/coding-standards.md](docs/agents/coding-standards.md).
+- **Retro backlog (cải tiến quy trình & tooling)**: Xem [retro-backlog.md](.scratch/self-guided-vietnam-travel/retro-backlog.md).

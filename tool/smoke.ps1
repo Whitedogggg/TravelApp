@@ -1,4 +1,8 @@
-﻿$ErrorActionPreference = 'Stop'
+﻿param(
+    [switch]$Fast
+)
+
+$ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $root = Split-Path -Parent $PSScriptRoot
@@ -17,7 +21,7 @@ $scanFiles = Get-ChildItem -Path @(
     (Join-Path $root 'app\lib'),
     (Join-Path $root 'app\test')
 ) -Recurse -File | Select-Object -ExpandProperty FullName
-$glossaryHits = Select-String -Path $scanFiles -Pattern '\b(venue|poi|spot|trip plan|price_mode|price level|buyer)\b|địa điểm|điểm đến'
+$glossaryHits = Select-String -Path $scanFiles -Pattern '\b(venue|poi|spot|trip plan|price_mode|price level|buyer|customer|account|location|region|city-only|feedback|comment|embedding|social post|scrape|schedule)\b|địa điểm|điểm đến'
 if ($glossaryHits) {
     $details = ($glossaryHits | ForEach-Object { "$($_.Filename):$($_.LineNumber): $($_.Line.Trim())" }) -join "`n"
     throw "GLOSSARY.md _Avoid_ term detected:`n$details"
@@ -37,8 +41,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'flutter analyze failed' }
     flutter test
     if ($LASTEXITCODE -ne 0) { throw 'flutter test failed' }
-    flutter build apk --debug
-    if ($LASTEXITCODE -ne 0) { throw 'flutter build apk failed' }
+    if (-not $Fast) {
+        flutter build apk --debug
+        if ($LASTEXITCODE -ne 0) { throw 'flutter build apk failed' }
+    }
 }
 finally {
     Pop-Location

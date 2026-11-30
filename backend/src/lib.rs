@@ -1,7 +1,9 @@
 pub mod domain;
 pub mod ingestion;
+pub mod llm;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -14,8 +16,14 @@ use sqlx::{PgPool, Row};
 
 use crate::domain::{
     BudgetTier, GenerateItineraryRequest, Itinerary, PlaceRecord, PlaceType, ReviewChunkRecord,
-    build_grounded_itinerary,
 };
+use crate::llm::{LlmPlannerClient, generate_grounded_itinerary_with_llm, llm_client_from_env};
+
+#[derive(Clone)]
+struct AppState {
+    pool: PgPool,
+    llm: Arc<dyn LlmPlannerClient>,
+}
 
 pub const DEFAULT_DATABASE_URL: &str = "postgres://postgres@127.0.0.1:5433/travelapp";
 const MAX_ITINERARY_DAYS: u8 = 14;
@@ -98,10 +106,14 @@ pub async fn connect_and_migrate(max_connections: u32) -> Result<PgPool, sqlx::E
 }
 
 pub fn build_router(pool: PgPool) -> Router {
+    build_router_with_llm(pool, llm_client_from_env())
+}
+
+pub fn build_router_with_llm(pool: PgPool, llm: Arc<dyn LlmPlannerClient>) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/api/itineraries/generate", post(generate_itinerary))
-        .with_state(pool)
+        .with_state(AppState { pool, llm })
 }
 
 async fn health() -> Json<serde_json::Value> {
@@ -248,7 +260,7 @@ async fn fetch_destination_places(
 }
 
 async fn generate_itinerary(
-    State(pool): State<PgPool>,
+    State(state): State<AppState>,
     Json(payload): Json<GenerateItineraryRequest>,
 ) -> Result<Json<Itinerary>, ApiError> {
     let destination_id = payload.destination_id.trim().to_string();
@@ -281,13 +293,19 @@ async fn generate_itinerary(
             .collect(),
     };
 
-    let (destination_name, places) = fetch_destination_places(&pool, &filter).await?;
-    let itinerary =
-        build_grounded_itinerary(&payload, destination_name, &places).ok_or_else(|| {
-            ApiError::NotFound(format!(
-                "No pre-indexed Places available for Destination '{destination_id}' matching the selected filters"
-            ))
-        })?;
+    let (destination_name, places) = fetch_destination_places(&state.pool, &filter).await?;
+    let itinerary = generate_grounded_itinerary_with_llm(
+        state.llm.as_ref(),
+        &payload,
+        destination_name,
+        &places,
+    )
+    .await
+    .ok_or_else(|| {
+        ApiError::NotFound(format!(
+            "No pre-indexed Places available for Destination '{destination_id}' matching the selected filters"
+        ))
+    })?;
 
     Ok(Json(itinerary))
 }

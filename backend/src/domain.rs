@@ -233,9 +233,16 @@ pub struct PlaceRecord {
     pub review_chunks: Vec<ReviewChunkRecord>,
 }
 
-struct PlannedSlot {
-    time_slot: &'static str,
-    place_id: String,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectedSlot {
+    pub time_slot: String,
+    pub place_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectedDaySlots {
+    pub day_number: u8,
+    pub items: Vec<SelectedSlot>,
 }
 
 #[derive(Clone, Copy)]
@@ -284,7 +291,7 @@ impl<'a> DaySelectionContext<'a> {
 
     fn push_slot(
         &mut self,
-        slots: &mut Vec<PlannedSlot>,
+        slots: &mut Vec<SelectedSlot>,
         time_slot: &'static str,
         primary: &[&'a PlaceRecord],
         fallback: Option<&[&'a PlaceRecord]>,
@@ -294,8 +301,8 @@ impl<'a> DaySelectionContext<'a> {
             .or_else(|| fallback.and_then(|candidates| self.pick_next(candidates)));
 
         if let Some(place) = picked {
-            slots.push(PlannedSlot {
-                time_slot,
+            slots.push(SelectedSlot {
+                time_slot: time_slot.to_string(),
                 place_id: place.place_id.clone(),
             });
             self.prev_stop = Some(place);
@@ -341,7 +348,7 @@ impl<'a> DaySelectionContext<'a> {
     }
 }
 
-fn normalize_preferences(preferences: &[String]) -> Vec<String> {
+pub fn normalize_preferences(preferences: &[String]) -> Vec<String> {
     let unique: BTreeSet<String> = preferences
         .iter()
         .map(|p| p.trim().to_string())
@@ -669,6 +676,105 @@ fn rank_candidates<'a>(
     ranked
 }
 
+pub fn hydrate_selected_itinerary(
+    request: &GenerateItineraryRequest,
+    destination_name: String,
+    places: &[PlaceRecord],
+    selected_days: &[SelectedDaySlots],
+) -> Option<Itinerary> {
+    if places.is_empty() || selected_days.is_empty() {
+        return None;
+    }
+
+    let preferences = normalize_preferences(&request.preferences);
+    let place_index: HashMap<&str, &PlaceRecord> =
+        places.iter().map(|p| (p.place_id.as_str(), p)).collect();
+
+    let mut days = Vec::with_capacity(selected_days.len());
+    let mut total_breakdown = CostBreakdown::default();
+
+    for selected_day in selected_days {
+        // Guardrail: hydrate every stop solely from DB records by place_id, never invent values.
+        let day_lodging_anchor = selected_day.items.iter().rev().find_map(|slot| {
+            place_index
+                .get(slot.place_id.as_str())
+                .copied()
+                .filter(|record| record.place_type == PlaceType::Lodging)
+        });
+
+        let mut items = Vec::with_capacity(selected_day.items.len());
+        let mut day_breakdown = CostBreakdown::default();
+        let mut prev_record = day_lodging_anchor;
+        let mut prev_item_record: Option<&PlaceRecord> = None;
+
+        for (idx, slot) in selected_day.items.iter().enumerate() {
+            let record = place_index.get(slot.place_id.as_str()).copied()?;
+            let (movement_est_cost, movement_mode) =
+                estimate_movement(prev_record, record, request.budget_mode);
+            let distance_from_prev_km = prev_item_record.map(|prev| {
+                (haversine_km(prev.lat, prev.lng, record.lat, record.lng) * 100.0).round() / 100.0
+            });
+            day_breakdown.add_item(record.place_type, record.est_cost, movement_est_cost);
+
+            items.push(ItineraryItem {
+                order: (idx + 1) as u16,
+                time_slot: slot.time_slot.clone(),
+                place_id: record.place_id.clone(),
+                name: record.name.clone(),
+                place_type: record.place_type,
+                budget_tier: record.budget_tier,
+                lat: record.lat,
+                lng: record.lng,
+                avg_duration_mins: record.avg_duration_mins,
+                est_cost: record.est_cost,
+                price_min: record.price_min,
+                price_max: record.price_max,
+                movement_est_cost,
+                movement_mode,
+                distance_from_prev_km,
+                cluster_id: record.cluster_id,
+                review_summary: summarize_place_reviews(
+                    &record.review_chunks,
+                    request.budget_mode,
+                    &preferences,
+                ),
+            });
+            prev_record = Some(record);
+            prev_item_record = Some(record);
+        }
+
+        if items.is_empty() {
+            return None;
+        }
+
+        let day_est_cost = day_breakdown.total();
+        total_breakdown.merge(&day_breakdown);
+
+        days.push(ItineraryDay {
+            day_number: selected_day.day_number,
+            day_est_cost,
+            cost_breakdown: day_breakdown,
+            items,
+        });
+    }
+
+    let total_est_cost = total_breakdown.total();
+
+    Some(Itinerary {
+        destination_id: request.destination_id.trim().to_string(),
+        destination_name,
+        days_count: request.days,
+        budget_mode: request.budget_mode,
+        preferences,
+        currency: "VND".to_string(),
+        total_est_cost,
+        cost_breakdown: total_breakdown,
+        est_cost_is_estimate: true,
+        cost_label: ESTIMATE_COST_LABEL.to_string(),
+        days,
+    })
+}
+
 pub fn build_grounded_itinerary(
     request: &GenerateItineraryRequest,
     destination_name: String,
@@ -692,100 +798,33 @@ pub fn build_grounded_itinerary(
     };
     let chosen_lodging = rank_candidates(&lodging, lodging_ctx).first().copied();
 
-    let place_index: HashMap<&str, &PlaceRecord> =
-        places.iter().map(|p| (p.place_id.as_str(), p)).collect();
-
     let mut ctx = DaySelectionContext::new(request.budget_mode, &preferences);
-    let mut days = Vec::with_capacity(request.days as usize);
-    let mut total_breakdown = CostBreakdown::default();
+    let mut selected_days = Vec::with_capacity(request.days as usize);
 
     for day_number in 1..=request.days {
         ctx.reset_day(chosen_lodging);
-        let mut planned_slots: Vec<PlannedSlot> = Vec::new();
+        let mut planned_slots: Vec<SelectedSlot> = Vec::new();
 
         ctx.push_slot(&mut planned_slots, "morning", &sightseeing, None);
         ctx.push_slot(&mut planned_slots, "lunch", &eating, None);
         ctx.push_slot(&mut planned_slots, "afternoon", &cafes, Some(&sightseeing));
         ctx.push_slot(&mut planned_slots, "evening", &eating, None);
         if let Some(lodging_place) = chosen_lodging {
-            planned_slots.push(PlannedSlot {
-                time_slot: "night",
+            planned_slots.push(SelectedSlot {
+                time_slot: "night".to_string(),
                 place_id: lodging_place.place_id.clone(),
             });
         }
 
-        // Guardrail: hydrate every stop solely from DB records by place_id, never invent values.
-        let mut items = Vec::with_capacity(planned_slots.len());
-        let mut day_breakdown = CostBreakdown::default();
-        let mut prev_record = chosen_lodging;
-        let mut prev_item_record: Option<&PlaceRecord> = None;
-
-        for (idx, slot) in planned_slots.into_iter().enumerate() {
-            if let Some(record) = place_index.get(slot.place_id.as_str()).copied() {
-                let (movement_est_cost, movement_mode) =
-                    estimate_movement(prev_record, record, request.budget_mode);
-                let distance_from_prev_km = prev_item_record.map(|prev| {
-                    (haversine_km(prev.lat, prev.lng, record.lat, record.lng) * 100.0).round()
-                        / 100.0
-                });
-                day_breakdown.add_item(record.place_type, record.est_cost, movement_est_cost);
-
-                items.push(ItineraryItem {
-                    order: (idx + 1) as u16,
-                    time_slot: slot.time_slot.to_string(),
-                    place_id: record.place_id.clone(),
-                    name: record.name.clone(),
-                    place_type: record.place_type,
-                    budget_tier: record.budget_tier,
-                    lat: record.lat,
-                    lng: record.lng,
-                    avg_duration_mins: record.avg_duration_mins,
-                    est_cost: record.est_cost,
-                    price_min: record.price_min,
-                    price_max: record.price_max,
-                    movement_est_cost,
-                    movement_mode,
-                    distance_from_prev_km,
-                    cluster_id: record.cluster_id,
-                    review_summary: summarize_place_reviews(
-                        &record.review_chunks,
-                        request.budget_mode,
-                        &preferences,
-                    ),
-                });
-                prev_record = Some(record);
-                prev_item_record = Some(record);
-            }
-        }
-
-        if items.is_empty() {
+        if planned_slots.is_empty() {
             return None;
         }
 
-        let day_est_cost = day_breakdown.total();
-        total_breakdown.merge(&day_breakdown);
-
-        days.push(ItineraryDay {
+        selected_days.push(SelectedDaySlots {
             day_number,
-            day_est_cost,
-            cost_breakdown: day_breakdown,
-            items,
+            items: planned_slots,
         });
     }
 
-    let total_est_cost = total_breakdown.total();
-
-    Some(Itinerary {
-        destination_id: request.destination_id.trim().to_string(),
-        destination_name,
-        days_count: request.days,
-        budget_mode: request.budget_mode,
-        preferences,
-        currency: "VND".to_string(),
-        total_est_cost,
-        cost_breakdown: total_breakdown,
-        est_cost_is_estimate: true,
-        cost_label: ESTIMATE_COST_LABEL.to_string(),
-        days,
-    })
+    hydrate_selected_itinerary(request, destination_name, places, &selected_days)
 }

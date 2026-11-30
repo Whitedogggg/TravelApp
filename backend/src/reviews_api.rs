@@ -24,6 +24,8 @@ pub struct PlaceReviewsQuery {
 pub struct ReviewFeedItem {
     pub review_id: String,
     pub source_url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video_stream_url: Option<String>,
     pub attribution: String,
     pub verification_status: ReviewVerificationStatus,
     pub cleaned_summary: String,
@@ -34,8 +36,6 @@ pub struct ReviewFeedItem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PlaceReviewsPage {
     pub place_id: String,
-    pub offset: usize,
-    pub limit: usize,
     pub total_count: i64,
     pub has_more: bool,
     pub requires_network: bool,
@@ -61,10 +61,10 @@ fn build_feed_item(review: ReviewRow, chunks: Vec<ChunkRow>) -> ReviewFeedItem {
     let mut summary_parts = Vec::new();
     let mut highlighted_foods = UniqueCleanList::new(MAX_HIGHLIGHTS_PER_REVIEW);
     let mut cost_tips = UniqueCleanList::new(MAX_HIGHLIGHTS_PER_REVIEW);
-    let mut all_verified = review.is_verified;
+    let all_verified =
+        review.is_verified && !chunks.is_empty() && chunks.iter().all(|c| c.is_verified);
 
     for chunk in chunks {
-        all_verified &= chunk.is_verified;
         let cleaned = clean_review_text(&chunk.cleaned_text);
         if !cleaned.is_empty() && seen_texts.insert(cleaned.to_lowercase()) {
             summary_parts.push(cleaned);
@@ -76,6 +76,7 @@ fn build_feed_item(review: ReviewRow, chunks: Vec<ChunkRow>) -> ReviewFeedItem {
     ReviewFeedItem {
         review_id: review.review_id,
         source_url: review.source_url.trim().to_string(),
+        video_stream_url: None,
         attribution: normalize_whitespace(&review.attribution),
         verification_status: if all_verified {
             ReviewVerificationStatus::Verified
@@ -119,18 +120,23 @@ pub(crate) async fn get_place_reviews(
         )));
     }
 
-    let total_count: i64 =
-        sqlx::query_scalar("SELECT COUNT(*)::BIGINT FROM reviews WHERE place_id = $1")
-            .bind(&place_id)
-            .fetch_one(&pool)
-            .await
-            .map_err(|err| ApiError::Internal(err.to_string()))?;
+    let total_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::BIGINT \
+         FROM reviews r \
+         WHERE r.place_id = $1 \
+           AND EXISTS (SELECT 1 FROM review_chunks rc WHERE rc.review_id = r.review_id)",
+    )
+    .bind(&place_id)
+    .fetch_one(&pool)
+    .await
+    .map_err(|err| ApiError::Internal(err.to_string()))?;
 
     let review_rows = sqlx::query(
-        "SELECT review_id, source_url, attribution, is_verified \
-         FROM reviews \
-         WHERE place_id = $1 \
-         ORDER BY is_verified DESC, review_id ASC \
+        "SELECT r.review_id, r.source_url, r.attribution, r.is_verified \
+         FROM reviews r \
+         WHERE r.place_id = $1 \
+           AND EXISTS (SELECT 1 FROM review_chunks rc WHERE rc.review_id = r.review_id) \
+         ORDER BY r.is_verified DESC, r.review_id ASC \
          LIMIT $2 OFFSET $3",
     )
     .bind(&place_id)
@@ -193,11 +199,32 @@ pub(crate) async fn get_place_reviews(
 
     Ok(Json(PlaceReviewsPage {
         place_id,
-        offset,
-        limit,
         total_count,
         has_more,
         requires_network: true,
         items,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_feed_item_with_zero_chunks_is_never_verified() {
+        let item = build_feed_item(
+            ReviewRow {
+                review_id: "rev-empty".to_string(),
+                source_url: "https://www.youtube.com/watch?v=empty".to_string(),
+                attribution: "Test Channel".to_string(),
+                is_verified: true,
+            },
+            Vec::new(),
+        );
+        assert_eq!(
+            item.verification_status,
+            ReviewVerificationStatus::Unverified
+        );
+        assert!(item.video_stream_url.is_none());
+    }
 }

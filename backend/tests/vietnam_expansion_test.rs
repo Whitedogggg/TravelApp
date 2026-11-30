@@ -435,7 +435,11 @@ async fn post_generate_with_headers(
 async fn slice_4_normalized_template_cache_reuses_non_pii_requests_without_leaking_modes_or_pii() {
     let pool = setup_test_pool().await;
     let llm = Arc::new(CountingFallbackLlm::new());
-    let app = backend::build_router_with_llm(pool.clone(), llm.clone());
+    let app = backend::build_router_with_llm_and_cache(
+        pool.clone(),
+        llm.clone(),
+        Arc::new(ItineraryTemplateCache::default()),
+    );
 
     // 1) Initial request includes unsorted/duplicate preferences + PII tokens & auth header.
     let (s1, b1) = post_generate_with_headers(
@@ -517,7 +521,7 @@ async fn slice_4_normalized_template_cache_reuses_non_pii_requests_without_leaki
 
     // 5) Distinct spatial/filter parameters miss cache.
     let (s5, _) = post_generate_with_headers(
-        app,
+        app.clone(),
         json!({
             "destination_id": "ha-noi",
             "days": 1,
@@ -532,10 +536,25 @@ async fn slice_4_normalized_template_cache_reuses_non_pii_requests_without_leaki
     assert_eq!(s5, StatusCode::OK);
     assert_eq!(llm.call_count(), 4);
 
+    // 5b) Cache key keeps destination_id case-sensitive ("HA-NOI" must 404 instead of hitting "ha-noi").
+    let (s_upper, _) = post_generate_with_headers(
+        app,
+        json!({
+            "destination_id": "HA-NOI",
+            "days": 1,
+            "budget_mode": "saving",
+            "preferences": ["good_food", "nice_views"]
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(s_upper, StatusCode::NOT_FOUND);
+
     // 6) Short-TTL expiration forces fresh recomputation.
     let short_llm = Arc::new(CountingFallbackLlm::new());
     let short_cache = Arc::new(ItineraryTemplateCache::new(Duration::from_millis(30), 64));
-    let short_app = backend::build_router_with_llm_and_cache(pool, short_llm.clone(), short_cache);
+    let short_app =
+        backend::build_router_with_llm_and_cache(pool.clone(), short_llm.clone(), short_cache);
 
     let req_payload = json!({
         "destination_id": "da-nang",
@@ -556,4 +575,52 @@ async fn slice_4_normalized_template_cache_reuses_non_pii_requests_without_leaki
         2,
         "expired short-TTL entry must recompute"
     );
+
+    // 7) Transient LLM errors must NOT be cached even when an explicit cache is attached.
+    struct TransientErrorLlm {
+        calls: AtomicUsize,
+    }
+    impl LlmPlannerClient for TransientErrorLlm {
+        fn provider_name(&self) -> &str {
+            "transient-error"
+        }
+        fn plan_itinerary<'a>(&'a self, _prompt: &'a LlmPlanningPrompt) -> LlmFuture<'a> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Err(LlmClientError::Timeout) })
+        }
+    }
+    let err_llm = Arc::new(TransientErrorLlm {
+        calls: AtomicUsize::new(0),
+    });
+    let err_cache_app = backend::build_router_with_llm_and_cache(
+        pool.clone(),
+        err_llm.clone(),
+        Arc::new(ItineraryTemplateCache::default()),
+    );
+    let err_req = json!({
+        "destination_id": "da-lat",
+        "days": 1,
+        "budget_mode": "saving",
+        "preferences": ["good_food"]
+    });
+    let (e1, _) = post_generate(err_cache_app.clone(), err_req.clone()).await;
+    let (e2, _) = post_generate(err_cache_app, err_req.clone()).await;
+    assert_eq!(e1, StatusCode::OK);
+    assert_eq!(e2, StatusCode::OK);
+    assert_eq!(
+        err_llm.calls.load(Ordering::SeqCst),
+        2,
+        "transient LLM fallback responses must not be cached"
+    );
+
+    // 8) Default build_router_with_llm keeps cache opt-in (disabled unless env var is true).
+    if std::env::var("ENABLE_ITINERARY_TEMPLATE_CACHE").is_err() {
+        let uncached_llm = Arc::new(CountingFallbackLlm::new());
+        let uncached_app = backend::build_router_with_llm(pool, uncached_llm.clone());
+        let (u1, _) = post_generate(uncached_app.clone(), err_req.clone()).await;
+        let (u2, _) = post_generate(uncached_app, err_req).await;
+        assert_eq!(u1, StatusCode::OK);
+        assert_eq!(u2, StatusCode::OK);
+        assert_eq!(uncached_llm.call_count(), 2);
+    }
 }

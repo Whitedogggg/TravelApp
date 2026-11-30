@@ -559,3 +559,83 @@ async fn slice_5_ingestion_worker_binary_runs_once_from_permitted_feed_and_exits
 
     assert_eq!(place_count, 1);
 }
+
+#[tokio::test]
+async fn slice_6_curated_feed_defaults_unverified_and_skips_empty_reviews_without_orphans() {
+    let pool = setup_test_pool().await;
+    let test_dest_id = "test-ing-honest-default";
+    cleanup_test_destination(&pool, test_dest_id).await;
+
+    // 1) Omitting `is_verified` in curated JSON must default to false (unverified).
+    // 2) A record whose `raw_text` cleans to empty ("#dalat #onlytags") must not leave a chunkless `reviews` row.
+    let feed_json = json!([
+        {
+            "source_kind": "curated_feed",
+            "source_url": "https://www.youtube.com/watch?v=default_unverified_1",
+            "attribution": "Unverified Default Channel",
+            "destination": "test-ing-honest-default",
+            "province": "Lâm Đồng",
+            "place_id_hint": "honest-place-with-text",
+            "place_name": "Quán Có Review",
+            "place_type_hint": "eating",
+            "est_cost": 40000,
+            "lat": 11.9401,
+            "lng": 108.4381,
+            "raw_text": "Bánh ướt nóng giá 40.000 VND."
+        },
+        {
+            "source_kind": "curated_feed",
+            "source_url": "https://www.youtube.com/watch?v=empty_review_1",
+            "attribution": "Hashtag Only Channel",
+            "is_verified": true,
+            "destination": "test-ing-honest-default",
+            "province": "Lâm Đồng",
+            "place_id_hint": "honest-place-empty-text",
+            "place_name": "Công Viên Không Review",
+            "place_type_hint": "sightseeing",
+            "est_cost": 0,
+            "lat": 11.9450,
+            "lng": 108.4420,
+            "raw_text": "   #dalat #checkin   "
+        }
+    ])
+    .to_string();
+
+    let connector = CuratedPermittedFeedConnector::from_json_str("honest-feed", &feed_json)
+        .expect("parse curated feed");
+    let records = connector.fetch_records().await.expect("fetch records");
+    assert!(
+        !records[0].is_verified,
+        "omitted is_verified must default to false"
+    );
+    assert!(records[1].is_verified);
+
+    let report = ingest_from_connector(&pool, &connector)
+        .await
+        .expect("ingest records");
+    assert_eq!(report.places_inserted, 2);
+    assert_eq!(report.reviews_upserted, 1);
+    assert_eq!(report.chunks_inserted, 1);
+
+    let default_review_verified: bool = sqlx::query_scalar(
+        "SELECT is_verified FROM reviews WHERE place_id = 'honest-place-with-text'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("fetch default review");
+    assert!(!default_review_verified);
+
+    let empty_review_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM reviews WHERE place_id = 'honest-place-empty-text'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("count reviews for empty text place");
+
+    cleanup_test_destination(&pool, test_dest_id).await;
+
+    assert_eq!(
+        empty_review_count, 0,
+        "empty cleaned_text must never create a chunkless reviews row"
+    );
+}

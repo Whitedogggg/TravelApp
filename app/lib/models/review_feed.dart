@@ -4,6 +4,7 @@ class ReviewFeedItem {
   const ReviewFeedItem({
     required this.reviewId,
     required this.sourceUrl,
+    this.videoStreamUrl,
     required this.attribution,
     required this.verificationStatus,
     required this.cleanedSummary,
@@ -13,6 +14,7 @@ class ReviewFeedItem {
 
   final String reviewId;
   final String sourceUrl;
+  final String? videoStreamUrl;
   final String attribution;
   final ReviewVerificationStatus verificationStatus;
   final String cleanedSummary;
@@ -28,6 +30,7 @@ class ReviewFeedItem {
     return ReviewFeedItem(
       reviewId: json['review_id'] as String,
       sourceUrl: json['source_url'] as String,
+      videoStreamUrl: json['video_stream_url'] as String?,
       attribution: json['attribution'] as String,
       verificationStatus: ReviewVerificationStatus.fromWire(
         json['verification_status'] as String,
@@ -42,8 +45,6 @@ class ReviewFeedItem {
 class PlaceReviewsPage {
   const PlaceReviewsPage({
     required this.placeId,
-    required this.offset,
-    required this.limit,
     required this.totalCount,
     required this.hasMore,
     required this.requiresNetwork,
@@ -51,8 +52,6 @@ class PlaceReviewsPage {
   });
 
   final String placeId;
-  final int offset;
-  final int limit;
   final int totalCount;
   final bool hasMore;
   final bool requiresNetwork;
@@ -62,8 +61,6 @@ class PlaceReviewsPage {
     final rawItems = (json['items'] as List<dynamic>?) ?? const [];
     return PlaceReviewsPage(
       placeId: json['place_id'] as String,
-      offset: (json['offset'] as num).toInt(),
-      limit: (json['limit'] as num).toInt(),
       totalCount: (json['total_count'] as num).toInt(),
       hasMore: json['has_more'] as bool? ?? false,
       requiresNetwork: json['requires_network'] as bool? ?? true,

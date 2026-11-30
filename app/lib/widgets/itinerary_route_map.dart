@@ -292,7 +292,7 @@ class _ItineraryRouteMapState extends State<ItineraryRouteMap> {
     final theme = Theme.of(context);
     final item = stop.item;
     final details = [
-      'Ngày ${stop.dayNumber} • #${item.order} (${item.timeSlot})',
+      'Ngày ${stop.dayNumber} • #${item.order} (${item.timeSlot.wireValue})',
       'Loại: ${item.placeType.wireValue} • Mức giá Place: ${item.budgetTier.wireValue}',
       'Thời lượng ước tính: ${item.avgDurationMins} phút',
       'Toạ độ DB: ${item.lat.toStringAsFixed(4)}, ${item.lng.toStringAsFixed(4)}',

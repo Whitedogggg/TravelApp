@@ -46,6 +46,20 @@ enum PlaceType {
       _parseWireEnum(PlaceType.values, (t) => t.wireValue, raw, 'PlaceType');
 }
 
+enum TimeSlot {
+  morning('morning'),
+  lunch('lunch'),
+  afternoon('afternoon'),
+  evening('evening'),
+  night('night');
+
+  const TimeSlot(this.wireValue);
+  final String wireValue;
+
+  static TimeSlot fromWire(String raw) =>
+      _parseWireEnum(TimeSlot.values, (t) => t.wireValue, raw, 'TimeSlot');
+}
+
 enum MovementMode {
   none('none'),
   walking('walking'),
@@ -191,8 +205,6 @@ class GenerateItineraryRequest {
     required this.budgetMode,
     this.preferences = const [],
     this.radiusKm,
-    this.centerLat,
-    this.centerLng,
     this.placeTypes = const [],
     this.budgetTiers = const [],
   });
@@ -202,8 +214,6 @@ class GenerateItineraryRequest {
   final BudgetMode budgetMode;
   final List<String> preferences;
   final double? radiusKm;
-  final double? centerLat;
-  final double? centerLng;
   final List<PlaceType> placeTypes;
   final List<BudgetTier> budgetTiers;
 
@@ -213,8 +223,6 @@ class GenerateItineraryRequest {
         'budget_mode': budgetMode.wireValue,
         'preferences': preferences,
         if (radiusKm != null) 'radius_km': radiusKm,
-        if (centerLat != null) 'center_lat': centerLat,
-        if (centerLng != null) 'center_lng': centerLng,
         if (placeTypes.isNotEmpty)
           'place_types': placeTypes.map((type) => type.wireValue).toList(),
         if (budgetTiers.isNotEmpty)
@@ -244,7 +252,7 @@ class ItineraryItem {
   });
 
   final int order;
-  final String timeSlot;
+  final TimeSlot timeSlot;
   final String placeId;
   final String name;
   final PlaceType placeType;
@@ -267,7 +275,7 @@ class ItineraryItem {
     final rawReview = json['review_summary'] as Map<String, dynamic>?;
     return ItineraryItem(
       order: (json['order'] as num).toInt(),
-      timeSlot: json['time_slot'] as String,
+      timeSlot: TimeSlot.fromWire(json['time_slot'] as String),
       placeId: json['place_id'] as String,
       name: json['name'] as String,
       placeType: PlaceType.fromWire(json['place_type'] as String),
@@ -290,7 +298,7 @@ class ItineraryItem {
 
   Map<String, dynamic> toJson() => {
         'order': order,
-        'time_slot': timeSlot,
+        'time_slot': timeSlot.wireValue,
         'place_id': placeId,
         'name': name,
         'place_type': placeType.wireValue,

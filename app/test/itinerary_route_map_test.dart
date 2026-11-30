@@ -49,7 +49,7 @@ Itinerary _sampleTwoDayItinerary() {
         items: [
           ItineraryItem(
             order: 1,
-            timeSlot: 'morning',
+            timeSlot: TimeSlot.morning,
             placeId: 'dl-ho-xuan-huong',
             name: 'Hồ Xuân Hương',
             placeType: PlaceType.sightseeing,
@@ -66,7 +66,7 @@ Itinerary _sampleTwoDayItinerary() {
           ),
           ItineraryItem(
             order: 2,
-            timeSlot: 'lunch',
+            timeSlot: TimeSlot.lunch,
             placeId: 'dl-banh-mi-xiu-mai-bh',
             name: 'Bánh Mì Xíu Mại Bé Linh',
             placeType: PlaceType.eating,
@@ -84,7 +84,7 @@ Itinerary _sampleTwoDayItinerary() {
           ),
           ItineraryItem(
             order: 3,
-            timeSlot: 'afternoon',
+            timeSlot: TimeSlot.afternoon,
             placeId: 'dl-an-cafe',
             name: 'An Cafe Đà Lạt',
             placeType: PlaceType.cafe,
@@ -114,7 +114,7 @@ Itinerary _sampleTwoDayItinerary() {
         items: [
           ItineraryItem(
             order: 1,
-            timeSlot: 'morning',
+            timeSlot: TimeSlot.morning,
             placeId: 'dl-vuon-hoa-thanh-pho',
             name: 'Vườn Hoa Thành Phố Đà Lạt',
             placeType: PlaceType.sightseeing,
@@ -131,7 +131,7 @@ Itinerary _sampleTwoDayItinerary() {
           ),
           ItineraryItem(
             order: 2,
-            timeSlot: 'afternoon',
+            timeSlot: TimeSlot.afternoon,
             placeId: 'dl-tu-mo-to-cafe',
             name: 'Tiệm Cà Phê Túi Mơ To',
             placeType: PlaceType.cafe,
@@ -175,8 +175,6 @@ void main() {
       budgetMode: BudgetMode.comfort,
       preferences: ['good_food'],
       radiusKm: 5.0,
-      centerLat: 11.9404,
-      centerLng: 108.4383,
       placeTypes: [PlaceType.eating, PlaceType.cafe],
       budgetTiers: [BudgetTier.moderate, BudgetTier.comfort],
     );
@@ -186,8 +184,6 @@ void main() {
       'budget_mode': 'comfort',
       'preferences': ['good_food'],
       'radius_km': 5.0,
-      'center_lat': 11.9404,
-      'center_lng': 108.4383,
       'place_types': ['eating', 'cafe'],
       'budget_tiers': ['moderate', 'comfort'],
     });

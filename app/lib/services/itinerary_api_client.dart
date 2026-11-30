@@ -23,6 +23,14 @@ abstract interface class DestinationsApiClient {
     int offset = 0,
     int limit = 20,
   });
+
+  Future<PlacesPage> listDestinationPlaces(
+    String destinationId, {
+    int offset = 0,
+    int limit = 20,
+    PlaceType? placeType,
+    BudgetTier? budgetTier,
+  });
 }
 
 class ApiClientException implements Exception {
@@ -114,6 +122,35 @@ class HttpItineraryApiClient
     final decoded =
         jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
     return DestinationsPage.fromJson(decoded);
+  }
+
+  @override
+  Future<PlacesPage> listDestinationPlaces(
+    String destinationId, {
+    int offset = 0,
+    int limit = 20,
+    PlaceType? placeType,
+    BudgetTier? budgetTier,
+  }) async {
+    final encodedDestinationId = Uri.encodeComponent(destinationId);
+    final queryParams = <String, String>{
+      'offset': '$offset',
+      'limit': '$limit',
+      if (placeType != null) 'place_type': placeType.wireValue,
+      if (budgetTier != null) 'budget_tier': budgetTier.wireValue,
+    };
+    final uri = Uri.parse(
+      '$_baseUrl/api/destinations/$encodedDestinationId/places',
+    ).replace(queryParameters: queryParams);
+    final response = await _httpClient.get(uri);
+
+    if (response.statusCode != 200) {
+      throw ApiClientException(_extractErrorMessage(response));
+    }
+
+    final decoded =
+        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    return PlacesPage.fromJson(decoded);
   }
 
   String _extractErrorMessage(http.Response response) {

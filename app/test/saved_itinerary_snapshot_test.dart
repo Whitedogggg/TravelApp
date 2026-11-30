@@ -59,7 +59,7 @@ Itinerary _buildSampleItinerary({
         items: [
           ItineraryItem(
             order: 1,
-            timeSlot: 'morning',
+            timeSlot: TimeSlot.morning,
             placeId: 'dl-vuon-hoa-thanh-pho',
             name: 'Vườn Hoa Thành Phố Đà Lạt',
             placeType: PlaceType.sightseeing,
@@ -91,7 +91,7 @@ Itinerary _buildSampleItinerary({
           ),
           ItineraryItem(
             order: 2,
-            timeSlot: 'lunch',
+            timeSlot: TimeSlot.lunch,
             placeId: 'dl-banh-mi-xiu-mai-bh',
             name: 'Bánh Mì Xíu Mại Bé Linh',
             placeType: PlaceType.eating,
@@ -135,7 +135,7 @@ Itinerary _buildSampleItinerary({
         items: [
           ItineraryItem(
             order: 1,
-            timeSlot: 'morning',
+            timeSlot: TimeSlot.morning,
             placeId: 'dl-doi-che-cau-dat',
             name: 'Đồi Chè Cầu Đất',
             placeType: PlaceType.sightseeing,
@@ -187,7 +187,7 @@ void main() {
 
     final lunch = day1.items[1];
     expect(lunch.order, 2);
-    expect(lunch.timeSlot, 'lunch');
+    expect(lunch.timeSlot, TimeSlot.lunch);
     expect(lunch.placeId, 'dl-banh-mi-xiu-mai-bh');
     expect(lunch.name, 'Bánh Mì Xíu Mại Bé Linh');
     expect(lunch.placeType, PlaceType.eating);

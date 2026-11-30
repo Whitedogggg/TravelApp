@@ -66,6 +66,18 @@ class _OfflineFailingApiClient
   }
 
   @override
+  Future<PlacesPage> listDestinationPlaces(
+    String destinationId, {
+    int offset = 0,
+    int limit = 20,
+    PlaceType? placeType,
+    BudgetTier? budgetTier,
+  }) async {
+    throw offlineError ??
+        const ApiClientException('Mất kết nối mạng (offline)');
+  }
+
+  @override
   Future<PlaceReviewsPage> fetchPlaceReviews(
     String placeId, {
     int offset = 0,
@@ -110,7 +122,7 @@ Itinerary _buildHanoiSavingItinerary() {
         items: [
           ItineraryItem(
             order: 1,
-            timeSlot: 'morning',
+            timeSlot: TimeSlot.morning,
             placeId: 'hn-ho-hoan-kiem',
             name: 'Hồ Hoàn Kiếm',
             placeType: PlaceType.sightseeing,
@@ -141,7 +153,7 @@ Itinerary _buildHanoiSavingItinerary() {
           ),
           ItineraryItem(
             order: 2,
-            timeSlot: 'lunch',
+            timeSlot: TimeSlot.lunch,
             placeId: 'hn-pho-bat-dan',
             name: 'Phở Gia Truyền Bát Đàn',
             placeType: PlaceType.eating,
@@ -185,7 +197,7 @@ Itinerary _buildHanoiSavingItinerary() {
         items: [
           ItineraryItem(
             order: 1,
-            timeSlot: 'morning',
+            timeSlot: TimeSlot.morning,
             placeId: 'hn-cafe-giang',
             name: 'Cà Phê Giảng',
             placeType: PlaceType.cafe,
@@ -294,7 +306,7 @@ void main() {
 
       // DestinationsApiClient failed in initState, yet planner keeps offline fallback list cleanly.
       expect(offlineClient.destinationsCalls, 1);
-      expect(find.text('Đà Lạt (Lâm Đồng)'), findsOneWidget);
+      expect(find.textContaining('Đà Lạt (0 Place'), findsOneWidget);
       expect(find.text('(1)'), findsOneWidget);
 
       await tester.tap(find.text('Đã lưu'));

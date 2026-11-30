@@ -2,8 +2,9 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use crate::domain::{BudgetMode, BudgetTier, GenerateItineraryRequest, Itinerary, PlaceType};
-use crate::llm::sanitize_preferences;
+use crate::domain::{
+    BudgetMode, BudgetTier, GenerateItineraryRequest, Itinerary, PlaceType, sanitize_preferences,
+};
 
 const DEFAULT_CACHE_TTL: Duration = Duration::from_secs(60);
 const DEFAULT_MAX_ENTRIES: usize = 256;
@@ -27,7 +28,7 @@ impl NormalizedTemplateKey {
         let place_types: BTreeSet<PlaceType> = request.place_types.iter().copied().collect();
         let budget_tiers: BTreeSet<BudgetTier> = request.budget_tiers.iter().copied().collect();
         Self {
-            destination_id: request.destination_id.trim().to_ascii_lowercase(),
+            destination_id: request.destination_id.trim().to_string(),
             days: request.days,
             budget_mode: request.budget_mode,
             preferences: sanitize_preferences(&request.preferences),

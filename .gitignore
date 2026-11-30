@@ -3,4 +3,5 @@
 !.env.example
 .scratch-cache/
 graphify-out/
+.claude/
 target/

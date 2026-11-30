@@ -25,3 +25,4 @@ cargo fmt --check; cargo clippy --all-targets -- -D warnings; cargo test; cargo 
 - **Issue tracker & nhãn triage**: Ticket lưu trong `.scratch/<feature>/issues/`; xem [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md) và [docs/agents/triage-labels.md](docs/agents/triage-labels.md).
 - **Coding standards (cho `/code-review` & thiết kế Rust↔Flutter)**: Xem [docs/agents/coding-standards.md](docs/agents/coding-standards.md).
 - **Retro backlog (cải tiến quy trình & tooling)**: Xem [retro-backlog.md](.scratch/self-guided-vietnam-travel/retro-backlog.md).
+- **Knowledge graph (`graphify`)**: Khi `graphify-out/graph.json` tồn tại, chạy `graphify query "<câu hỏi>"` (hoặc `graphify path` / `graphify explain`) trước khi `rg`/đọc file diện rộng; sau khi sửa code, chạy `graphify update .` (git `post-commit` hook đã cài để tự cập nhật).

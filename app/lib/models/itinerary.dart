@@ -93,6 +93,11 @@ class ReviewSource {
       attribution: json['attribution'] as String,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'source_url': sourceUrl,
+        'attribution': attribution,
+      };
 }
 
 class PlaceReviewSummary {
@@ -135,6 +140,16 @@ class PlaceReviewSummary {
           .toList(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'summary': summary,
+        'chunk_count': chunkCount,
+        'highlighted_foods': highlightedFoods,
+        'cost_tips': costTips,
+        'experience_notes': experienceNotes,
+        'verification_status': verificationStatus.wireValue,
+        'sources': sources.map((src) => src.toJson()).toList(),
+      };
 }
 
 class CostBreakdown {
@@ -160,6 +175,13 @@ class CostBreakdown {
       lodging: (json['lodging'] as num?)?.toInt() ?? 0,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'food': food,
+        'tickets': tickets,
+        'movement': movement,
+        'lodging': lodging,
+      };
 }
 
 class GenerateItineraryRequest {
@@ -265,6 +287,27 @@ class ItineraryItem {
           rawReview != null ? PlaceReviewSummary.fromJson(rawReview) : null,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'order': order,
+        'time_slot': timeSlot,
+        'place_id': placeId,
+        'name': name,
+        'place_type': placeType.wireValue,
+        'budget_tier': budgetTier.wireValue,
+        'lat': lat,
+        'lng': lng,
+        'avg_duration_mins': avgDurationMins,
+        'est_cost': estCost,
+        'price_min': priceMin,
+        'price_max': priceMax,
+        'movement_est_cost': movementEstCost,
+        'movement_mode': movementMode.wireValue,
+        if (distanceFromPrevKm != null)
+          'distance_from_prev_km': distanceFromPrevKm,
+        if (clusterId != null) 'cluster_id': clusterId,
+        if (reviewSummary != null) 'review_summary': reviewSummary!.toJson(),
+      };
 }
 
 class ItineraryDay {
@@ -293,6 +336,13 @@ class ItineraryDay {
           .toList(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'day_number': dayNumber,
+        'day_est_cost': dayEstCost,
+        'cost_breakdown': costBreakdown.toJson(),
+        'items': items.map((item) => item.toJson()).toList(),
+      };
 }
 
 class Itinerary {
@@ -347,6 +397,20 @@ class Itinerary {
           .toList(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'destination_id': destinationId,
+        'destination_name': destinationName,
+        'days_count': daysCount,
+        'budget_mode': budgetMode.wireValue,
+        'preferences': preferences,
+        'currency': currency,
+        'total_est_cost': totalEstCost,
+        'cost_breakdown': costBreakdown.toJson(),
+        'est_cost_is_estimate': estCostIsEstimate,
+        'cost_label': costLabel,
+        'days': days.map((day) => day.toJson()).toList(),
+      };
 }
 
 String formatCurrency(int amount, String currency) {

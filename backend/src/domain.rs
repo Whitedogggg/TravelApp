@@ -331,14 +331,14 @@ pub fn clean_review_text(raw: &str) -> String {
         .join(" ")
 }
 
-struct UniqueCleanList {
-    items: Vec<String>,
+pub(crate) struct UniqueCleanList {
+    pub(crate) items: Vec<String>,
     seen: HashSet<String>,
     limit: usize,
 }
 
 impl UniqueCleanList {
-    fn new(limit: usize) -> Self {
+    pub(crate) fn new(limit: usize) -> Self {
         Self {
             items: Vec::new(),
             seen: HashSet::new(),
@@ -346,7 +346,7 @@ impl UniqueCleanList {
         }
     }
 
-    fn push_cleaned(&mut self, raw: Option<&str>) {
+    pub(crate) fn push_cleaned(&mut self, raw: Option<&str>) {
         if self.items.len() >= self.limit {
             return;
         }

@@ -1,5 +1,6 @@
 pub mod domain;
 pub mod ingestion;
+pub mod reviews_api;
 
 use std::collections::HashMap;
 
@@ -26,7 +27,7 @@ struct ErrorBody {
     message: String,
 }
 
-enum ApiError {
+pub(crate) enum ApiError {
     BadRequest(String),
     NotFound(String),
     Internal(String),
@@ -58,6 +59,10 @@ pub fn build_router(pool: PgPool) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/api/itineraries/generate", post(generate_itinerary))
+        .route(
+            "/api/places/{place_id}/reviews",
+            get(reviews_api::get_place_reviews),
+        )
         .with_state(pool)
 }
 

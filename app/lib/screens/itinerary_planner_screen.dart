@@ -2,11 +2,20 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:travelapp/models/itinerary.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
+import 'package:travelapp/services/review_video_controller.dart';
+import 'package:travelapp/widgets/review_video_feed.dart';
 
 class ItineraryPlannerScreen extends StatefulWidget {
-  const ItineraryPlannerScreen({super.key, required this.apiClient});
+  const ItineraryPlannerScreen({
+    super.key,
+    required this.apiClient,
+    this.reviewsApiClient,
+    this.videoControllerFactory,
+  });
 
   final ItineraryApiClient apiClient;
+  final PlaceReviewsApiClient? reviewsApiClient;
+  final ReviewVideoControllerFactory? videoControllerFactory;
 
   @override
   State<ItineraryPlannerScreen> createState() => _ItineraryPlannerScreenState();
@@ -342,7 +351,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                 ),
                 trailing: Text(formatCurrency(item.estCost, currency)),
               ),
-              _buildReviewEvidenceSection(context, item.reviewSummary),
+              _buildReviewEvidenceSection(context, item),
               const SizedBox(height: 8),
             ],
           ],
@@ -351,10 +360,32 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
     );
   }
 
+  void _openReviewVideoFeed(BuildContext context, ItineraryItem item) {
+    final reviewsClient = widget.reviewsApiClient ??
+        (widget.apiClient is PlaceReviewsApiClient
+            ? widget.apiClient as PlaceReviewsApiClient
+            : HttpItineraryApiClient());
+
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: Text('Video Review • ${item.name}')),
+          body: ReviewVideoFeed(
+            placeId: item.placeId,
+            placeName: item.name,
+            reviewsApiClient: reviewsClient,
+            controllerFactory: widget.videoControllerFactory,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildReviewEvidenceSection(
     BuildContext context,
-    PlaceReviewSummary? review,
+    ItineraryItem item,
   ) {
+    final review = item.reviewSummary;
     final theme = Theme.of(context);
     if (review == null) {
       return Padding(
@@ -438,6 +469,12 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                 ),
               ),
             ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => _openReviewVideoFeed(context, item),
+            icon: const Icon(Icons.play_circle_outline, size: 18),
+            label: const Text('Xem Video Review'),
+          ),
         ],
       ),
     );

@@ -33,6 +33,14 @@ impl BudgetTier {
             _ => None,
         }
     }
+
+    pub fn as_wire(self) -> &'static str {
+        match self {
+            Self::Saving => "saving",
+            Self::Moderate => "moderate",
+            Self::Comfort => "comfort",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -52,6 +60,15 @@ impl PlaceType {
             "lodging" => Some(Self::Lodging),
             "cafe" => Some(Self::Cafe),
             _ => None,
+        }
+    }
+
+    pub fn as_wire(self) -> &'static str {
+        match self {
+            Self::Eating => "eating",
+            Self::Sightseeing => "sightseeing",
+            Self::Lodging => "lodging",
+            Self::Cafe => "cafe",
         }
     }
 }
@@ -129,6 +146,16 @@ pub struct GenerateItineraryRequest {
     pub budget_mode: BudgetMode,
     #[serde(default)]
     pub preferences: Vec<String>,
+    #[serde(default)]
+    pub radius_km: Option<f64>,
+    #[serde(default)]
+    pub center_lat: Option<f64>,
+    #[serde(default)]
+    pub center_lng: Option<f64>,
+    #[serde(default)]
+    pub place_types: Vec<PlaceType>,
+    #[serde(default)]
+    pub budget_tiers: Vec<BudgetTier>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -171,6 +198,10 @@ pub struct ItineraryItem {
     pub movement_est_cost: i64,
     pub movement_mode: MovementMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distance_from_prev_km: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster_id: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_summary: Option<PlaceReviewSummary>,
 }
 
@@ -197,6 +228,7 @@ pub struct PlaceRecord {
     pub avg_duration_mins: i32,
     pub lat: f64,
     pub lng: f64,
+    pub cluster_id: Option<i32>,
     pub tags: Vec<String>,
     pub review_chunks: Vec<ReviewChunkRecord>,
 }
@@ -206,10 +238,19 @@ struct PlannedSlot {
     place_id: String,
 }
 
+#[derive(Clone, Copy)]
+struct ScoringContext<'a> {
+    budget_mode: BudgetMode,
+    preferences: &'a [String],
+    prev_stop: Option<&'a PlaceRecord>,
+    day_cluster_id: Option<i32>,
+}
+
 struct DaySelectionContext<'a> {
     budget_mode: BudgetMode,
     preferences: &'a [String],
     prev_stop: Option<&'a PlaceRecord>,
+    day_cluster_id: Option<i32>,
     trip_used: HashSet<String>,
     day_used: HashSet<String>,
 }
@@ -220,6 +261,7 @@ impl<'a> DaySelectionContext<'a> {
             budget_mode,
             preferences,
             prev_stop: None,
+            day_cluster_id: None,
             trip_used: HashSet::new(),
             day_used: HashSet::new(),
         }
@@ -228,6 +270,16 @@ impl<'a> DaySelectionContext<'a> {
     fn reset_day(&mut self, anchor: Option<&'a PlaceRecord>) {
         self.day_used.clear();
         self.prev_stop = anchor;
+        self.day_cluster_id = None;
+    }
+
+    fn scoring_context(&self) -> ScoringContext<'a> {
+        ScoringContext {
+            budget_mode: self.budget_mode,
+            preferences: self.preferences,
+            prev_stop: self.prev_stop,
+            day_cluster_id: self.day_cluster_id,
+        }
     }
 
     fn push_slot(
@@ -247,19 +299,16 @@ impl<'a> DaySelectionContext<'a> {
                 place_id: place.place_id.clone(),
             });
             self.prev_stop = Some(place);
+            if self.day_cluster_id.is_none() {
+                self.day_cluster_id = place.cluster_id;
+            }
         }
     }
 
     fn pick_next(&mut self, candidates: &[&'a PlaceRecord]) -> Option<&'a PlaceRecord> {
-        let ranked = rank_candidates(
-            candidates,
-            self.budget_mode,
-            self.preferences,
-            self.prev_stop,
-        );
-        let fits_mode = |place: &&PlaceRecord| {
-            score_place(place, self.budget_mode, self.preferences, self.prev_stop) >= 0
-        };
+        let ctx = self.scoring_context();
+        let ranked = rank_candidates(candidates, ctx);
+        let fits_mode = |place: &&PlaceRecord| score_place(place, ctx) >= 0;
         let chosen = ranked
             .iter()
             .copied()
@@ -523,15 +572,10 @@ fn estimate_movement(
     }
 }
 
-fn score_place(
-    place: &PlaceRecord,
-    budget_mode: BudgetMode,
-    preferences: &[String],
-    prev_stop: Option<&PlaceRecord>,
-) -> i32 {
+fn score_place(place: &PlaceRecord, ctx: ScoringContext<'_>) -> i32 {
     // Score priorities without conflating BudgetTier with BudgetMode: cross-tier places stay
     // reachable when Traveler preferences strongly favor them.
-    let tier_score = match (budget_mode, place.budget_tier) {
+    let tier_score = match (ctx.budget_mode, place.budget_tier) {
         (BudgetMode::Saving, BudgetTier::Saving) => 30,
         (BudgetMode::Saving, BudgetTier::Moderate) => 15,
         (BudgetMode::Saving, BudgetTier::Comfort) => -35,
@@ -540,13 +584,14 @@ fn score_place(
         (BudgetMode::Comfort, BudgetTier::Saving) => -35,
     };
 
-    let pref_matches = preferences
+    let pref_matches = ctx
+        .preferences
         .iter()
         .filter(|pref| place.tags.iter().any(|tag| tag == *pref))
         .count() as i32;
 
     // Comfort inherently prioritizes rest, unhurried pace, and quality even without extra tags.
-    let comfort_intrinsic_bonus = if budget_mode == BudgetMode::Comfort {
+    let comfort_intrinsic_bonus = if ctx.budget_mode == BudgetMode::Comfort {
         let quality_tags = place
             .tags
             .iter()
@@ -563,13 +608,25 @@ fn score_place(
         0
     };
 
-    let distance_penalty = prev_stop.map_or(0, |prev| {
+    // Group stops within the same day's PostGIS spatial cluster to reduce cross-town zig-zagging.
+    let same_cluster_bonus = match (ctx.day_cluster_id, place.cluster_id) {
+        (Some(day_cluster), Some(place_cluster)) if day_cluster == place_cluster => {
+            if ctx.preferences.iter().any(|p| p == PREF_LESS_TRAVEL) {
+                35
+            } else {
+                25
+            }
+        }
+        _ => 0,
+    };
+
+    let distance_penalty = ctx.prev_stop.map_or(0, |prev| {
         let dist_km = haversine_km(prev.lat, prev.lng, place.lat, place.lng);
-        let base_weight = match budget_mode {
+        let base_weight = match ctx.budget_mode {
             BudgetMode::Saving => 3.0,
             BudgetMode::Comfort => 1.0,
         };
-        let less_travel_weight = if preferences.iter().any(|p| p == PREF_LESS_TRAVEL) {
+        let less_travel_weight = if ctx.preferences.iter().any(|p| p == PREF_LESS_TRAVEL) {
             4.0
         } else {
             0.0
@@ -577,7 +634,7 @@ fn score_place(
         (dist_km * (base_weight + less_travel_weight)).round() as i32
     });
 
-    tier_score + pref_matches * 20 + comfort_intrinsic_bonus - distance_penalty
+    tier_score + pref_matches * 20 + comfort_intrinsic_bonus + same_cluster_bonus - distance_penalty
 }
 
 fn places_of_type(places: &[PlaceRecord], place_type: PlaceType) -> Vec<&PlaceRecord> {
@@ -589,22 +646,15 @@ fn places_of_type(places: &[PlaceRecord], place_type: PlaceType) -> Vec<&PlaceRe
 
 fn rank_candidates<'a>(
     candidates: &[&'a PlaceRecord],
-    budget_mode: BudgetMode,
-    preferences: &[String],
-    prev_stop: Option<&PlaceRecord>,
+    ctx: ScoringContext<'_>,
 ) -> Vec<&'a PlaceRecord> {
     let mut ranked = candidates.to_vec();
     ranked.sort_by(|a, b| {
-        let score_cmp = score_place(b, budget_mode, preferences, prev_stop).cmp(&score_place(
-            a,
-            budget_mode,
-            preferences,
-            prev_stop,
-        ));
+        let score_cmp = score_place(b, ctx).cmp(&score_place(a, ctx));
         if score_cmp != std::cmp::Ordering::Equal {
             return score_cmp;
         }
-        match budget_mode {
+        match ctx.budget_mode {
             BudgetMode::Saving => a
                 .est_cost
                 .cmp(&b.est_cost)
@@ -634,9 +684,13 @@ pub fn build_grounded_itinerary(
     let cafes = places_of_type(places, PlaceType::Cafe);
     let lodging = places_of_type(places, PlaceType::Lodging);
 
-    let chosen_lodging = rank_candidates(&lodging, request.budget_mode, &preferences, None)
-        .first()
-        .copied();
+    let lodging_ctx = ScoringContext {
+        budget_mode: request.budget_mode,
+        preferences: &preferences,
+        prev_stop: None,
+        day_cluster_id: None,
+    };
+    let chosen_lodging = rank_candidates(&lodging, lodging_ctx).first().copied();
 
     let place_index: HashMap<&str, &PlaceRecord> =
         places.iter().map(|p| (p.place_id.as_str(), p)).collect();
@@ -664,11 +718,16 @@ pub fn build_grounded_itinerary(
         let mut items = Vec::with_capacity(planned_slots.len());
         let mut day_breakdown = CostBreakdown::default();
         let mut prev_record = chosen_lodging;
+        let mut prev_item_record: Option<&PlaceRecord> = None;
 
         for (idx, slot) in planned_slots.into_iter().enumerate() {
             if let Some(record) = place_index.get(slot.place_id.as_str()).copied() {
                 let (movement_est_cost, movement_mode) =
                     estimate_movement(prev_record, record, request.budget_mode);
+                let distance_from_prev_km = prev_item_record.map(|prev| {
+                    (haversine_km(prev.lat, prev.lng, record.lat, record.lng) * 100.0).round()
+                        / 100.0
+                });
                 day_breakdown.add_item(record.place_type, record.est_cost, movement_est_cost);
 
                 items.push(ItineraryItem {
@@ -686,6 +745,8 @@ pub fn build_grounded_itinerary(
                     price_max: record.price_max,
                     movement_est_cost,
                     movement_mode,
+                    distance_from_prev_km,
+                    cluster_id: record.cluster_id,
                     review_summary: summarize_place_reviews(
                         &record.review_chunks,
                         request.budget_mode,
@@ -693,6 +754,7 @@ pub fn build_grounded_itinerary(
                     ),
                 });
                 prev_record = Some(record);
+                prev_item_record = Some(record);
             }
         }
 

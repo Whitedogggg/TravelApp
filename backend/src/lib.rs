@@ -20,6 +20,49 @@ use crate::domain::{
 
 pub const DEFAULT_DATABASE_URL: &str = "postgres://postgres@127.0.0.1:5433/travelapp";
 const MAX_ITINERARY_DAYS: u8 = 14;
+const MAX_RADIUS_KM: f64 = 500.0;
+
+struct PlaceQueryFilter<'a> {
+    destination_id: &'a str,
+    radius_meters: Option<f64>,
+    center_lat: Option<f64>,
+    center_lng: Option<f64>,
+    place_types: Vec<String>,
+    budget_tiers: Vec<String>,
+}
+
+fn validate_spatial_filter(payload: &GenerateItineraryRequest) -> Result<Option<f64>, ApiError> {
+    match (payload.center_lat, payload.center_lng) {
+        (Some(lat), Some(lng)) => {
+            if !lat.is_finite() || !(-90.0..=90.0).contains(&lat) {
+                return Err(ApiError::BadRequest(
+                    "center_lat must be between -90 and 90".to_string(),
+                ));
+            }
+            if !lng.is_finite() || !(-180.0..=180.0).contains(&lng) {
+                return Err(ApiError::BadRequest(
+                    "center_lng must be between -180 and 180".to_string(),
+                ));
+            }
+        }
+        (None, None) => {}
+        _ => {
+            return Err(ApiError::BadRequest(
+                "center_lat and center_lng must both be provided together".to_string(),
+            ));
+        }
+    }
+
+    match payload.radius_km {
+        Some(radius) if !radius.is_finite() || radius <= 0.0 || radius > MAX_RADIUS_KM => {
+            Err(ApiError::BadRequest(format!(
+                "radius_km must be greater than 0 and at most {MAX_RADIUS_KM}"
+            )))
+        }
+        Some(radius) => Ok(Some(radius * 1000.0)),
+        None => Ok(None),
+    }
+}
 
 #[derive(Debug, Serialize)]
 struct ErrorBody {
@@ -72,43 +115,82 @@ async fn health() -> Json<serde_json::Value> {
 
 async fn fetch_destination_places(
     pool: &PgPool,
-    destination_id: &str,
+    filter: &PlaceQueryFilter<'_>,
 ) -> Result<(String, Vec<PlaceRecord>), ApiError> {
     let destination_name: Option<String> =
         sqlx::query_scalar("SELECT name FROM destinations WHERE destination_id = $1")
-            .bind(destination_id)
+            .bind(filter.destination_id)
             .fetch_optional(pool)
             .await
             .map_err(|err| ApiError::Internal(err.to_string()))?;
 
     let destination_name = destination_name.ok_or_else(|| {
-        ApiError::NotFound(format!("Destination '{destination_id}' was not found"))
+        ApiError::NotFound(format!(
+            "Destination '{}' was not found",
+            filter.destination_id
+        ))
     })?;
 
     let rows = sqlx::query(
-        "SELECT place_id, name, place_type, budget_tier, est_cost, price_min, price_max, \
-         avg_duration_mins, ST_Y(coords::geometry) AS lat, ST_X(coords::geometry) AS lng, tags \
-         FROM places WHERE destination_id = $1 ORDER BY place_id ASC",
+        "SELECT p.place_id, p.name, p.place_type, p.budget_tier, p.est_cost, p.price_min, \
+         p.price_max, p.avg_duration_mins, ST_Y(p.coords::geometry) AS lat, \
+         ST_X(p.coords::geometry) AS lng, \
+         ST_ClusterDBSCAN(p.coords::geometry, eps := 0.018, minpoints := 1) OVER () AS cluster_id, \
+         p.tags \
+         FROM places p \
+         JOIN destinations d ON d.destination_id = p.destination_id \
+         WHERE p.destination_id = $1 \
+           AND ( \
+             $2::double precision IS NULL \
+             OR ST_DWithin( \
+                 p.coords, \
+                 CASE \
+                     WHEN $3::double precision IS NOT NULL AND $4::double precision IS NOT NULL \
+                     THEN ST_SetSRID(ST_MakePoint($4, $3), 4326)::geography \
+                     ELSE d.center \
+                 END, \
+                 $2 \
+             ) \
+           ) \
+           AND (CARDINALITY($5::text[]) = 0 OR p.place_type = ANY($5::text[])) \
+           AND (CARDINALITY($6::text[]) = 0 OR p.budget_tier = ANY($6::text[])) \
+         ORDER BY ST_Distance( \
+             p.coords, \
+             CASE \
+                 WHEN $3::double precision IS NOT NULL AND $4::double precision IS NOT NULL \
+                 THEN ST_SetSRID(ST_MakePoint($4, $3), 4326)::geography \
+                 ELSE d.center \
+             END \
+         ) ASC, p.place_id ASC",
     )
-    .bind(destination_id)
+    .bind(filter.destination_id)
+    .bind(filter.radius_meters)
+    .bind(filter.center_lat)
+    .bind(filter.center_lng)
+    .bind(&filter.place_types)
+    .bind(&filter.budget_tiers)
     .fetch_all(pool)
     .await
     .map_err(|err| ApiError::Internal(err.to_string()))?;
 
-    let review_rows = sqlx::query(
-        "SELECT rc.place_id, rc.cleaned_text, rc.highlight_food, rc.cost_tip, \
-         rc.experience_note, r.source_url, r.attribution, \
-         (r.is_verified AND rc.is_verified) AS is_verified \
-         FROM review_chunks rc \
-         JOIN reviews r ON r.review_id = rc.review_id \
-         JOIN places p ON p.place_id = rc.place_id \
-         WHERE p.destination_id = $1 \
-         ORDER BY rc.place_id ASC, rc.chunk_index ASC, rc.chunk_id ASC",
-    )
-    .bind(destination_id)
-    .fetch_all(pool)
-    .await
-    .map_err(|err| ApiError::Internal(err.to_string()))?;
+    let place_ids: Vec<String> = rows.iter().map(|row| row.get("place_id")).collect();
+    let review_rows = if place_ids.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query(
+            "SELECT rc.place_id, rc.cleaned_text, rc.highlight_food, rc.cost_tip, \
+             rc.experience_note, r.source_url, r.attribution, \
+             (r.is_verified AND rc.is_verified) AS is_verified \
+             FROM review_chunks rc \
+             JOIN reviews r ON r.review_id = rc.review_id \
+             WHERE rc.place_id = ANY($1) \
+             ORDER BY rc.place_id ASC, rc.chunk_index ASC, rc.chunk_id ASC",
+        )
+        .bind(&place_ids)
+        .fetch_all(pool)
+        .await
+        .map_err(|err| ApiError::Internal(err.to_string()))?
+    };
 
     let mut chunks_by_place: HashMap<String, Vec<ReviewChunkRecord>> = HashMap::new();
     for row in review_rows {
@@ -161,6 +243,7 @@ async fn fetch_destination_places(
             avg_duration_mins: row.get("avg_duration_mins"),
             lat: row.get("lat"),
             lng: row.get("lng"),
+            cluster_id: row.get("cluster_id"),
             tags: row.get("tags"),
             review_chunks,
         });
@@ -185,11 +268,29 @@ async fn generate_itinerary(
         )));
     }
 
-    let (destination_name, places) = fetch_destination_places(&pool, &destination_id).await?;
+    let radius_meters = validate_spatial_filter(&payload)?;
+    let filter = PlaceQueryFilter {
+        destination_id: &destination_id,
+        radius_meters,
+        center_lat: payload.center_lat,
+        center_lng: payload.center_lng,
+        place_types: payload
+            .place_types
+            .iter()
+            .map(|pt| pt.as_wire().to_string())
+            .collect(),
+        budget_tiers: payload
+            .budget_tiers
+            .iter()
+            .map(|tier| tier.as_wire().to_string())
+            .collect(),
+    };
+
+    let (destination_name, places) = fetch_destination_places(&pool, &filter).await?;
     let itinerary =
         build_grounded_itinerary(&payload, destination_name, &places).ok_or_else(|| {
             ApiError::NotFound(format!(
-                "No pre-indexed Places available for Destination '{destination_id}'"
+                "No pre-indexed Places available for Destination '{destination_id}' matching the selected filters"
             ))
         })?;
 

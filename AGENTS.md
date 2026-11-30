@@ -2,7 +2,7 @@
 
 ## Trạng thái dự án
 
-Pre-feature scaffold đã dựng: app Flutter (`app/`, iOS + Android), backend Rust (`backend/`), và PostgreSQL + PostGIS container `travelapp-postgis`. Chưa có feature app; không thêm pgvector/Redis mặc định.
+MVP vertical slice Đà Lạt (tickets 01–03) đã dựng: app Flutter (`app/`, iOS + Android), backend Rust (`backend/`, lắng nghe `0.0.0.0:3000`; Android emulator kết nối qua `10.0.2.2:3000`), và PostgreSQL + PostGIS container `travelapp-postgis`. Không thêm pgvector/Redis mặc định.
 
 ### Lệnh build, lint, test
 
@@ -24,7 +24,7 @@ cargo run
 # PostgreSQL + PostGIS smoke
 docker exec travelapp-postgis psql -U postgres -d travelapp -c "SELECT PostGIS_Version();"
 
-# Full smoke seam ticket 01 (từ repo root; Windows PowerShell)
+# Full smoke suite (từ repo root; Windows PowerShell)
 powershell -NoProfile -ExecutionPolicy Bypass -File tool\smoke.ps1
 ```
 
@@ -52,3 +52,7 @@ Dùng bộ năm nhãn mặc định (needs-triage, needs-info, ready-for-agent, 
 ### Tài liệu domain
 
 Single-context: một `GLOSSARY.md` + `docs/adr/` ở gốc repo. Xem `docs/agents/domain.md`.
+
+### Coding standards
+
+Quy chuẩn review & thiết kế Rust↔Flutter: xem `docs/agents/coding-standards.md`.

@@ -1,7 +1,27 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $root = Split-Path -Parent $PSScriptRoot
+
+# Deterministic guardrails: LF line endings for SQLx migrations & GLOSSARY.md _Avoid_ scan.
+$crlfMigrations = Get-ChildItem (Join-Path $root 'backend\migrations') -Filter '*.sql' |
+    Where-Object { [IO.File]::ReadAllText($_.FullName).Contains("`r") }
+if ($crlfMigrations) {
+    $names = ($crlfMigrations | ForEach-Object { $_.Name }) -join ', '
+    throw "SQL migrations must use LF line endings (found CRLF in: $names)"
+}
+
+$scanFiles = Get-ChildItem -Path @(
+    (Join-Path $root 'backend\src'),
+    (Join-Path $root 'backend\tests'),
+    (Join-Path $root 'app\lib'),
+    (Join-Path $root 'app\test')
+) -Recurse -File | Select-Object -ExpandProperty FullName
+$glossaryHits = Select-String -Path $scanFiles -Pattern '\b(venue|poi|spot|trip plan|price_mode|price level|buyer)\b|địa điểm|điểm đến'
+if ($glossaryHits) {
+    $details = ($glossaryHits | ForEach-Object { "$($_.Filename):$($_.LineNumber): $($_.Line.Trim())" }) -join "`n"
+    throw "GLOSSARY.md _Avoid_ term detected:`n$details"
+}
 
 & (Join-Path $root 'tool\start-postgis.ps1')
 

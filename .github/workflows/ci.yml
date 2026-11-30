@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  guardrails:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check LF line endings on SQL migrations
+        run: |
+          if grep -rn $'\r' backend/migrations/*.sql; then
+            echo "SQL migrations must use LF line endings"
+            exit 1
+          fi
+      - name: Check GLOSSARY.md avoided terms
+        run: |
+          if grep -rnE -i '\b(venue|poi|spot|trip plan|price_mode|price level|buyer)\b|địa điểm|điểm đến' backend/src backend/tests app/lib app/test; then
+            echo "GLOSSARY.md _Avoid_ term detected"
+            exit 1
+          fi
+
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgis:
+        image: postgis/postgis
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_DB: travelapp
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d travelapp"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Format check
+        working-directory: backend
+        run: cargo fmt --check
+      - name: Clippy
+        working-directory: backend
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Test
+        working-directory: backend
+        env:
+          DATABASE_URL: postgres://postgres@127.0.0.1:5433/travelapp
+        run: cargo test
+
+  flutter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.1"
+          channel: stable
+      - name: Pub get
+        working-directory: app
+        run: flutter pub get
+      - name: Analyze
+        working-directory: app
+        run: flutter analyze
+      - name: Test
+        working-directory: app
+        run: flutter test

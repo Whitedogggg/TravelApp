@@ -168,18 +168,35 @@ class GenerateItineraryRequest {
     required this.days,
     required this.budgetMode,
     this.preferences = const [],
+    this.radiusKm,
+    this.centerLat,
+    this.centerLng,
+    this.placeTypes = const [],
+    this.budgetTiers = const [],
   });
 
   final String destinationId;
   final int days;
   final BudgetMode budgetMode;
   final List<String> preferences;
+  final double? radiusKm;
+  final double? centerLat;
+  final double? centerLng;
+  final List<PlaceType> placeTypes;
+  final List<BudgetTier> budgetTiers;
 
   Map<String, dynamic> toJson() => {
         'destination_id': destinationId,
         'days': days,
         'budget_mode': budgetMode.wireValue,
         'preferences': preferences,
+        if (radiusKm != null) 'radius_km': radiusKm,
+        if (centerLat != null) 'center_lat': centerLat,
+        if (centerLng != null) 'center_lng': centerLng,
+        if (placeTypes.isNotEmpty)
+          'place_types': placeTypes.map((type) => type.wireValue).toList(),
+        if (budgetTiers.isNotEmpty)
+          'budget_tiers': budgetTiers.map((tier) => tier.wireValue).toList(),
       };
 }
 
@@ -199,6 +216,8 @@ class ItineraryItem {
     required this.priceMax,
     required this.movementEstCost,
     required this.movementMode,
+    this.distanceFromPrevKm,
+    this.clusterId,
     this.reviewSummary,
   });
 
@@ -216,6 +235,8 @@ class ItineraryItem {
   final int priceMax;
   final int movementEstCost;
   final MovementMode movementMode;
+  final double? distanceFromPrevKm;
+  final int? clusterId;
   final PlaceReviewSummary? reviewSummary;
 
   factory ItineraryItem.fromJson(Map<String, dynamic> json) {
@@ -238,6 +259,8 @@ class ItineraryItem {
       movementEstCost: (json['movement_est_cost'] as num?)?.toInt() ?? 0,
       movementMode:
           rawMovement != null ? MovementMode.fromWire(rawMovement) : MovementMode.none,
+      distanceFromPrevKm: (json['distance_from_prev_km'] as num?)?.toDouble(),
+      clusterId: (json['cluster_id'] as num?)?.toInt(),
       reviewSummary:
           rawReview != null ? PlaceReviewSummary.fromJson(rawReview) : null,
     );

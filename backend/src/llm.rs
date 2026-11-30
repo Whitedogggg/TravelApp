@@ -10,9 +10,10 @@ use serde_json::{Value, json};
 
 use crate::domain::{
     BudgetMode, BudgetTier, GenerateItineraryRequest, Itinerary, PlaceRecord, PlaceType,
-    SelectedDaySlots, SelectedSlot, build_grounded_itinerary, clean_review_text,
-    hydrate_selected_itinerary, normalize_preferences,
+    SelectedDaySlots, SelectedSlot, TimeSlot, build_grounded_itinerary, clean_review_text,
+    hydrate_selected_itinerary,
 };
+pub use crate::domain::{sanitize_preferences, strip_pii};
 
 pub const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
 pub const DEFAULT_OPENAI_MODEL: &str = "gpt-4.1-nano";
@@ -59,7 +60,7 @@ pub trait LlmPlannerClient: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LlmSelectedSlot {
-    pub time_slot: String,
+    pub time_slot: TimeSlot,
     pub place_id: String,
 }
 
@@ -142,165 +143,6 @@ pub fn itinerary_selection_json_schema() -> Value {
             }
         }
     })
-}
-
-fn looks_like_email(token: &str) -> bool {
-    let trimmed = token.trim_matches(|c: char| {
-        !c.is_ascii_alphanumeric() && c != '@' && c != '.' && c != '_' && c != '-' && c != '+'
-    });
-    let Some((local, domain)) = trimmed.split_once('@') else {
-        return false;
-    };
-    !local.is_empty() && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.')
-}
-
-fn looks_like_phone(token: &str) -> bool {
-    let digit_count = token.chars().filter(char::is_ascii_digit).count();
-    if digit_count < 8 {
-        return false;
-    }
-    token
-        .chars()
-        .all(|c| c.is_ascii_digit() || matches!(c, '+' | '-' | '.' | '(' | ')' | '/' | ','))
-}
-
-fn strip_compact_phone_runs(input: &str) -> String {
-    let chars: Vec<char> = input.chars().collect();
-    let mut out = String::with_capacity(input.len());
-    let mut i = 0;
-
-    while i < chars.len() {
-        let is_phone_start = chars[i].is_ascii_digit()
-            || (chars[i] == '+' && i + 1 < chars.len() && chars[i + 1].is_ascii_digit())
-            || (chars[i] == '(' && i + 1 < chars.len() && chars[i + 1].is_ascii_digit());
-
-        if is_phone_start {
-            let mut j = i;
-            let mut digits = 0usize;
-            while j < chars.len() {
-                // Do not bridge across range separators like "100.000 - 200.000".
-                if chars[j] == ' '
-                    && j + 2 < chars.len()
-                    && chars[j + 1] == '-'
-                    && chars[j + 2] == ' '
-                {
-                    break;
-                }
-                if chars[j].is_ascii_digit() {
-                    digits += 1;
-                    j += 1;
-                } else if matches!(chars[j], '+' | '-' | '.' | ' ' | '(' | ')') {
-                    j += 1;
-                } else {
-                    break;
-                }
-            }
-            let candidate: String = chars[i..j].iter().collect();
-            let trimmed_candidate = candidate.trim();
-            let looks_like_vnd_thousands = trimmed_candidate.ends_with(".000");
-            if digits >= 8 && !looks_like_vnd_thousands {
-                if !out.ends_with(' ') && !out.is_empty() {
-                    out.push(' ');
-                }
-                i = j;
-                continue;
-            }
-        }
-
-        out.push(chars[i]);
-        i += 1;
-    }
-
-    out
-}
-
-const SENSITIVE_KV_PREFIXES: &[&str] = &[
-    "email:",
-    "email=",
-    "mail:",
-    "mail=",
-    "phone:",
-    "phone=",
-    "tel:",
-    "tel=",
-    "sdt:",
-    "sdt=",
-    "mobile:",
-    "mobile=",
-    "user_id:",
-    "user_id=",
-    "userid:",
-    "userid=",
-    "traveler_id:",
-    "traveler_id=",
-    "device_id:",
-    "device_id=",
-    "authorization:",
-    "authorization=",
-    "bearer:",
-    "bearer=",
-    "token:",
-    "token=",
-    "password:",
-    "password=",
-    "secret:",
-    "secret=",
-    "cccd:",
-    "cccd=",
-    "cmnd:",
-    "cmnd=",
-    "passport:",
-    "passport=",
-    "ssn:",
-    "ssn=",
-    "name:",
-    "name=",
-    "full_name:",
-    "full_name=",
-];
-
-fn is_sensitive_kv_token(token: &str) -> bool {
-    let lower = token.to_ascii_lowercase();
-    SENSITIVE_KV_PREFIXES
-        .iter()
-        .any(|prefix| lower.starts_with(prefix))
-}
-
-pub fn strip_pii(raw: &str) -> String {
-    let without_phones = strip_compact_phone_runs(raw);
-    let mut kept_tokens = Vec::new();
-    let mut skip_next = false;
-
-    for token in without_phones.split_whitespace() {
-        if skip_next {
-            skip_next = false;
-            continue;
-        }
-        let lower = token.to_ascii_lowercase();
-        if lower == "bearer" {
-            skip_next = true;
-            continue;
-        }
-        if is_sensitive_kv_token(token) || looks_like_email(token) || looks_like_phone(token) {
-            continue;
-        }
-        kept_tokens.push(token);
-    }
-
-    kept_tokens.join(" ")
-}
-
-pub fn sanitize_preferences(raw: &[String]) -> Vec<String> {
-    let cleaned: Vec<String> = raw
-        .iter()
-        .filter(|item| {
-            let lower = item.trim().to_ascii_lowercase();
-            !lower.starts_with("bearer ") && !is_sensitive_kv_token(item.trim())
-        })
-        .map(|item| strip_pii(item))
-        .filter(|item| !item.is_empty())
-        .collect();
-    normalize_preferences(&cleaned)
 }
 
 fn collect_candidate_review_tips(place: &PlaceRecord) -> Vec<String> {
@@ -463,10 +305,6 @@ fn validate_llm_selection(
         let mut day_used = HashSet::new();
         let mut slots = Vec::with_capacity(day.items.len());
         for slot in &day.items {
-            let time_slot = slot.time_slot.trim();
-            if time_slot.is_empty() || time_slot.len() > 32 {
-                return Err(format!("invalid time_slot '{}'", slot.time_slot));
-            }
             let Some(record) = place_by_id.get(slot.place_id.as_str()).copied() else {
                 return Err(format!("unknown place_id '{}'", slot.place_id));
             };
@@ -486,7 +324,7 @@ fn validate_llm_selection(
                 ));
             }
             slots.push(SelectedSlot {
-                time_slot: time_slot.to_string(),
+                time_slot: slot.time_slot,
                 place_id: record.place_id.clone(),
             });
         }
@@ -515,7 +353,7 @@ pub async fn generate_grounded_itinerary_with_llm(
     request: &GenerateItineraryRequest,
     destination_name: String,
     places: &[PlaceRecord],
-) -> Option<Itinerary> {
+) -> Option<(Itinerary, bool)> {
     if places.is_empty() {
         return None;
     }
@@ -532,17 +370,19 @@ pub async fn generate_grounded_itinerary_with_llm(
                     places,
                     &selected_days,
                 ) {
-                    return Some(itinerary);
+                    return Some((itinerary, true));
                 }
                 "hydration failed for selected place_ids".to_string()
             }
             Err(validation_err) => validation_err,
         },
         Err(LlmClientError::NotConfigured) => {
-            return build_grounded_itinerary(request, destination_name, places);
+            return build_grounded_itinerary(request, destination_name, places)
+                .map(|itinerary| (itinerary, true));
         }
         Err(_) => {
-            return build_grounded_itinerary(request, destination_name, places);
+            return build_grounded_itinerary(request, destination_name, places)
+                .map(|itinerary| (itinerary, false));
         }
     };
 
@@ -554,10 +394,10 @@ pub async fn generate_grounded_itinerary_with_llm(
         && let Some(itinerary) =
             hydrate_selected_itinerary(request, destination_name.clone(), places, &selected_days)
     {
-        return Some(itinerary);
+        return Some((itinerary, true));
     }
 
-    build_grounded_itinerary(request, destination_name, places)
+    build_grounded_itinerary(request, destination_name, places).map(|itinerary| (itinerary, false))
 }
 
 pub struct NoopFallbackLlmClient;
@@ -572,11 +412,42 @@ impl LlmPlannerClient for NoopFallbackLlmClient {
     }
 }
 
-fn build_http_client(timeout: Duration) -> reqwest::Client {
-    reqwest::Client::builder()
-        .timeout(timeout)
-        .build()
-        .unwrap_or_else(|_| reqwest::Client::new())
+pub(crate) fn build_http_client(
+    timeout: Duration,
+    user_agent: Option<&str>,
+) -> Result<reqwest::Client, reqwest::Error> {
+    let mut builder = reqwest::Client::builder().timeout(timeout);
+    if let Some(ua) = user_agent {
+        builder = builder.user_agent(ua);
+    }
+    builder.build()
+}
+
+async fn post_json_with_header(
+    http: &reqwest::Client,
+    endpoint: &str,
+    header_name: &str,
+    header_value: &str,
+    body: &Value,
+) -> Result<Value, LlmClientError> {
+    let response = http
+        .post(endpoint)
+        .header(header_name, header_value)
+        .json(body)
+        .send()
+        .await
+        .map_err(map_reqwest_error)?;
+
+    let status = response.status();
+    let text = response
+        .text()
+        .await
+        .map_err(|err| LlmClientError::Transport(err.to_string()))?;
+    if !status.is_success() {
+        return Err(LlmClientError::HttpStatus(status.as_u16(), text));
+    }
+
+    serde_json::from_str(&text).map_err(|err| LlmClientError::InvalidResponse(err.to_string()))
 }
 
 #[derive(Debug, Clone)]
@@ -595,7 +466,7 @@ impl OpenAiStructuredClient {
         timeout: Duration,
     ) -> Self {
         Self {
-            http: build_http_client(timeout),
+            http: build_http_client(timeout, None).unwrap_or_else(|_| reqwest::Client::new()),
             api_key: api_key.into(),
             base_url: base_url.into().trim_end_matches('/').to_string(),
             model: model.into(),
@@ -628,26 +499,10 @@ impl LlmPlannerClient for OpenAiStructuredClient {
                 }
             });
 
-            let response = self
-                .http
-                .post(&endpoint)
-                .bearer_auth(&self.api_key)
-                .json(&body)
-                .send()
-                .await
-                .map_err(map_reqwest_error)?;
-
-            let status = response.status();
-            let text = response
-                .text()
-                .await
-                .map_err(|err| LlmClientError::Transport(err.to_string()))?;
-            if !status.is_success() {
-                return Err(LlmClientError::HttpStatus(status.as_u16(), text));
-            }
-
-            let parsed: Value = serde_json::from_str(&text)
-                .map_err(|err| LlmClientError::InvalidResponse(err.to_string()))?;
+            let auth_header = format!("Bearer {}", self.api_key);
+            let parsed =
+                post_json_with_header(&self.http, &endpoint, "authorization", &auth_header, &body)
+                    .await?;
             let content = parsed
                 .get("choices")
                 .and_then(Value::as_array)
@@ -682,7 +537,7 @@ impl GeminiStructuredClient {
         timeout: Duration,
     ) -> Self {
         Self {
-            http: build_http_client(timeout),
+            http: build_http_client(timeout, None).unwrap_or_else(|_| reqwest::Client::new()),
             api_key: api_key.into(),
             base_url: base_url.into().trim_end_matches('/').to_string(),
             model: model.into(),
@@ -715,26 +570,14 @@ impl LlmPlannerClient for GeminiStructuredClient {
                 }
             });
 
-            let response = self
-                .http
-                .post(&endpoint)
-                .header("x-goog-api-key", &self.api_key)
-                .json(&body)
-                .send()
-                .await
-                .map_err(map_reqwest_error)?;
-
-            let status = response.status();
-            let text = response
-                .text()
-                .await
-                .map_err(|err| LlmClientError::Transport(err.to_string()))?;
-            if !status.is_success() {
-                return Err(LlmClientError::HttpStatus(status.as_u16(), text));
-            }
-
-            let parsed: Value = serde_json::from_str(&text)
-                .map_err(|err| LlmClientError::InvalidResponse(err.to_string()))?;
+            let parsed = post_json_with_header(
+                &self.http,
+                &endpoint,
+                "x-goog-api-key",
+                &self.api_key,
+                &body,
+            )
+            .await?;
             let content = parsed
                 .get("candidates")
                 .and_then(Value::as_array)

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
 
 use crate::ApiError;
-use crate::domain::{BudgetTier, PlaceType, ReviewVerificationStatus};
+use crate::domain::{BudgetTier, PlaceType, ReviewVerificationStatus, resolve_price_range};
 
 const DEFAULT_PAGE_LIMIT: usize = 20;
 const MAX_PAGE_LIMIT: usize = 50;
@@ -38,8 +38,8 @@ pub struct DestinationsPage {
 pub struct DestinationPlacesQuery {
     pub offset: Option<usize>,
     pub limit: Option<usize>,
-    pub place_type: Option<String>,
-    pub budget_tier: Option<String>,
+    pub place_type: Option<PlaceType>,
+    pub budget_tier: Option<BudgetTier>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -166,25 +166,8 @@ pub(crate) async fn list_destination_places(
         ));
     }
 
-    let place_type_filter = match query.place_type.as_deref().map(str::trim) {
-        Some("") | None => None,
-        Some(raw) => Some(
-            PlaceType::parse(raw)
-                .ok_or_else(|| ApiError::BadRequest(format!("invalid place_type '{raw}'")))?
-                .as_wire()
-                .to_string(),
-        ),
-    };
-
-    let budget_tier_filter = match query.budget_tier.as_deref().map(str::trim) {
-        Some("") | None => None,
-        Some(raw) => Some(
-            BudgetTier::parse(raw)
-                .ok_or_else(|| ApiError::BadRequest(format!("invalid budget_tier '{raw}'")))?
-                .as_wire()
-                .to_string(),
-        ),
-    };
+    let place_type_filter = query.place_type.map(PlaceType::as_wire);
+    let budget_tier_filter = query.budget_tier.map(BudgetTier::as_wire);
 
     let dest_exists: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM destinations WHERE destination_id = $1)")
@@ -213,8 +196,8 @@ pub(crate) async fn list_destination_places(
            AND ($3::text IS NULL OR budget_tier = $3)",
     )
     .bind(&destination_id)
-    .bind(place_type_filter.as_deref())
-    .bind(budget_tier_filter.as_deref())
+    .bind(place_type_filter)
+    .bind(budget_tier_filter)
     .fetch_one(&pool)
     .await
     .map_err(|err| ApiError::Internal(err.to_string()))?;
@@ -232,8 +215,8 @@ pub(crate) async fn list_destination_places(
            AND ($3::text IS NULL OR p.budget_tier = $3)",
     )
     .bind(&destination_id)
-    .bind(place_type_filter.as_deref())
-    .bind(budget_tier_filter.as_deref())
+    .bind(place_type_filter)
+    .bind(budget_tier_filter)
     .fetch_one(&pool)
     .await
     .map_err(|err| ApiError::Internal(err.to_string()))?;
@@ -262,8 +245,8 @@ pub(crate) async fn list_destination_places(
          LIMIT $4 OFFSET $5",
     )
     .bind(&destination_id)
-    .bind(place_type_filter.as_deref())
-    .bind(budget_tier_filter.as_deref())
+    .bind(place_type_filter)
+    .bind(budget_tier_filter)
     .bind(limit as i64)
     .bind(offset as i64)
     .fetch_all(&pool)
@@ -283,11 +266,7 @@ pub(crate) async fn list_destination_places(
         let est_cost: i64 = row.get("est_cost");
         let raw_min: i64 = row.get("price_min");
         let raw_max: i64 = row.get("price_max");
-        let (price_min, price_max) = if raw_max == 0 && est_cost > 0 {
-            (est_cost, est_cost)
-        } else {
-            (raw_min, raw_max)
-        };
+        let (price_min, price_max) = resolve_price_range(raw_min, raw_max, est_cost);
         let verified_review_count: i64 = row.get("verified_review_count");
         let unverified_review_count: i64 = row.get("unverified_review_count");
         let verification_status = if verified_review_count > 0 && unverified_review_count == 0 {

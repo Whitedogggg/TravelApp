@@ -20,6 +20,7 @@ use sqlx::{PgPool, Row};
 use crate::cache::{ItineraryTemplateCache, NormalizedTemplateKey};
 use crate::domain::{
     BudgetTier, GenerateItineraryRequest, Itinerary, PlaceRecord, PlaceType, ReviewChunkRecord,
+    resolve_price_range,
 };
 use crate::llm::{LlmPlannerClient, generate_grounded_itinerary_with_llm, llm_client_from_env};
 
@@ -27,7 +28,7 @@ use crate::llm::{LlmPlannerClient, generate_grounded_itinerary_with_llm, llm_cli
 struct AppState {
     pool: PgPool,
     llm: Arc<dyn LlmPlannerClient>,
-    cache: Arc<ItineraryTemplateCache>,
+    cache: Option<Arc<ItineraryTemplateCache>>,
 }
 
 impl FromRef<AppState> for PgPool {
@@ -121,13 +122,24 @@ pub fn build_router(pool: PgPool) -> Router {
 }
 
 pub fn build_router_with_llm(pool: PgPool, llm: Arc<dyn LlmPlannerClient>) -> Router {
-    build_router_with_llm_and_cache(pool, llm, Arc::new(ItineraryTemplateCache::default()))
+    let cache = std::env::var("ENABLE_ITINERARY_TEMPLATE_CACHE")
+        .is_ok_and(|val| val.trim().eq_ignore_ascii_case("true"))
+        .then(|| Arc::new(ItineraryTemplateCache::default()));
+    build_router_with_optional_cache(pool, llm, cache)
 }
 
 pub fn build_router_with_llm_and_cache(
     pool: PgPool,
     llm: Arc<dyn LlmPlannerClient>,
     cache: Arc<ItineraryTemplateCache>,
+) -> Router {
+    build_router_with_optional_cache(pool, llm, Some(cache))
+}
+
+fn build_router_with_optional_cache(
+    pool: PgPool,
+    llm: Arc<dyn LlmPlannerClient>,
+    cache: Option<Arc<ItineraryTemplateCache>>,
 ) -> Router {
     Router::new()
         .route("/health", get(health))
@@ -254,11 +266,7 @@ async fn fetch_destination_places(
         let est_cost: i64 = row.get("est_cost");
         let raw_price_min: i64 = row.get("price_min");
         let raw_price_max: i64 = row.get("price_max");
-        let (price_min, price_max) = if raw_price_max == 0 && est_cost > 0 {
-            (est_cost, est_cost)
-        } else {
-            (raw_price_min, raw_price_max)
-        };
+        let (price_min, price_max) = resolve_price_range(raw_price_min, raw_price_max, est_cost);
 
         let place_type = PlaceType::parse(&place_type_raw).ok_or_else(|| {
             ApiError::Internal(format!("Invalid place_type in DB: {place_type_raw}"))
@@ -308,7 +316,7 @@ async fn generate_itinerary(
 
     let radius_meters = validate_spatial_filter(&payload)?;
     let cache_key = NormalizedTemplateKey::from_request(&payload);
-    if let Some(cached) = state.cache.get(&cache_key) {
+    if let Some(cached) = state.cache.as_ref().and_then(|cache| cache.get(&cache_key)) {
         return Ok(Json(cached));
     }
 
@@ -330,7 +338,7 @@ async fn generate_itinerary(
     };
 
     let (destination_name, places) = fetch_destination_places(&state.pool, &filter).await?;
-    let mut itinerary = generate_grounded_itinerary_with_llm(
+    let (mut itinerary, cacheable) = generate_grounded_itinerary_with_llm(
         state.llm.as_ref(),
         &payload,
         destination_name,
@@ -343,7 +351,9 @@ async fn generate_itinerary(
         ))
     })?;
     itinerary.preferences = cache_key.preferences.clone();
-    state.cache.insert(cache_key, itinerary.clone());
+    if cacheable && let Some(cache) = &state.cache {
+        cache.insert(cache_key, itinerary.clone());
+    }
 
     Ok(Json(itinerary))
 }

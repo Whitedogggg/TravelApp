@@ -1,9 +1,9 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:travelapp/models/itinerary.dart';
 import 'package:travelapp/models/review_feed.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
 import 'package:travelapp/services/review_video_controller.dart';
+import 'package:travelapp/widgets/source_link_helper.dart';
 
 class ReviewVideoFeed extends StatefulWidget {
   const ReviewVideoFeed({
@@ -140,7 +140,15 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
     if (index < 0 || index >= _items.length) return;
     _disposeActiveController();
 
-    final controller = _controllerFactory.create(_items[index].sourceUrl);
+    final streamUrl = _items[index].videoStreamUrl?.trim();
+    if (streamUrl == null || streamUrl.isEmpty) {
+      setState(() {
+        _activeIndex = index;
+      });
+      return;
+    }
+
+    final controller = _controllerFactory.create(streamUrl);
     setState(() {
       _activeIndex = index;
       _activeController = controller;
@@ -288,6 +296,8 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
   }
 
   Widget _buildPage(BuildContext context, int index, ReviewFeedItem item) {
+    final hasDirectStream =
+        item.videoStreamUrl != null && item.videoStreamUrl!.trim().isNotEmpty;
     final isActive = index == _activeIndex && _activeController != null;
     final theme = Theme.of(context);
     final isVerified =
@@ -299,15 +309,17 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
         Expanded(
           child: Container(
             color: Colors.black,
-            child: isActive
-                ? _buildActiveVideoArea(context, _activeController!, item)
-                : const Center(
-                    child: Icon(
-                      Icons.play_circle_outline,
-                      size: 56,
-                      color: Colors.white54,
-                    ),
-                  ),
+            child: !hasDirectStream
+                ? _buildExternalVideoPreview(context, item)
+                : isActive
+                    ? _buildActiveVideoArea(context, _activeController!, item)
+                    : const Center(
+                        child: Icon(
+                          Icons.play_circle_outline,
+                          size: 56,
+                          color: Colors.white54,
+                        ),
+                      ),
           ),
         ),
         Material(
@@ -373,16 +385,7 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
                 ],
                 const SizedBox(height: 6),
                 InkWell(
-                  onTap: () {
-                    Clipboard.setData(ClipboardData(text: item.sourceUrl));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          'Đã sao chép link nguồn: ${item.sourceUrl}',
-                        ),
-                      ),
-                    );
-                  },
+                  onTap: () => copySourceUrlWithFeedback(context, item.sourceUrl),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 2),
                     child: Text(
@@ -399,6 +402,53 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildExternalVideoPreview(
+    BuildContext context,
+    ReviewFeedItem item,
+  ) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.ondemand_video_outlined,
+              size: 52,
+              color: Colors.white70,
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Link video gốc (cần mạng để mở)',
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+                fontSize: 15,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              item.attribution,
+              style: const TextStyle(color: Colors.white70, fontSize: 13),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: () => copySourceUrlWithFeedback(context, item.sourceUrl),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                side: const BorderSide(color: Colors.white54),
+              ),
+              icon: const Icon(Icons.copy, size: 16),
+              label: const Text('Sao chép link video gốc'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

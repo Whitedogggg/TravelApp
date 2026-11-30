@@ -92,7 +92,7 @@ struct CuratedFeedEntry {
     source_kind: String,
     source_url: String,
     attribution: String,
-    #[serde(default = "default_verified_true")]
+    #[serde(default)]
     is_verified: bool,
     destination: String,
     #[serde(default)]
@@ -128,10 +128,6 @@ struct CuratedFeedEntry {
 
 fn default_curated_kind() -> String {
     "curated_feed".to_string()
-}
-
-fn default_verified_true() -> bool {
-    true
 }
 
 #[derive(Debug, Clone)]
@@ -773,12 +769,7 @@ pub const ODBL_ATTRIBUTION: &str =
     "© OpenStreetMap contributors (https://www.openstreetmap.org/copyright)";
 
 fn build_http_client(user_agent: Option<&str>) -> Result<reqwest::Client, IngestionError> {
-    let mut builder = reqwest::Client::builder().timeout(Duration::from_secs(15));
-    if let Some(ua) = user_agent {
-        builder = builder.user_agent(ua);
-    }
-    builder
-        .build()
+    crate::llm::build_http_client(Duration::from_secs(15), user_agent)
         .map_err(|err| IngestionError::HttpError(err.to_string()))
 }
 
@@ -1194,23 +1185,6 @@ pub struct IngestionReport {
     pub chunks_deduplicated: usize,
 }
 
-fn place_type_str(place_type: PlaceType) -> &'static str {
-    match place_type {
-        PlaceType::Eating => "eating",
-        PlaceType::Sightseeing => "sightseeing",
-        PlaceType::Lodging => "lodging",
-        PlaceType::Cafe => "cafe",
-    }
-}
-
-fn budget_tier_str(budget_tier: BudgetTier) -> &'static str {
-    match budget_tier {
-        BudgetTier::Saving => "saving",
-        BudgetTier::Moderate => "moderate",
-        BudgetTier::Comfort => "comfort",
-    }
-}
-
 fn default_duration_mins(place_type: PlaceType) -> i32 {
     match place_type {
         PlaceType::Eating => 45,
@@ -1270,7 +1244,7 @@ async fn find_matching_place_id(
     .await
     .map_err(|err| IngestionError::DatabaseError(err.to_string()))?;
 
-    let expected_type = place_type_str(place_type);
+    let expected_type = place_type.as_wire();
     for row in rows {
         let existing_id: String = row.get("place_id");
         let existing_name: String = row.get("name");
@@ -1435,8 +1409,8 @@ pub async fn ingest_records(
             .bind(&candidate_id)
             .bind(&dest.destination_id)
             .bind(&place_name)
-            .bind(place_type_str(place_type))
-            .bind(budget_tier_str(pricing.budget_tier))
+            .bind(place_type.as_wire())
+            .bind(pricing.budget_tier.as_wire())
             .bind(pricing.est_cost)
             .bind(pricing.price_min)
             .bind(pricing.price_max)
@@ -1452,26 +1426,6 @@ pub async fn ingest_records(
             candidate_id
         };
 
-        let review_hash = compute_content_hash(&format!("{place_id}|{source_url}"));
-        let generated_review_id = format!("rev-{}", &review_hash[..16]);
-        let review_id: String = sqlx::query_scalar(
-            "INSERT INTO reviews (review_id, place_id, source_url, attribution, is_verified) \
-             VALUES ($1, $2, $3, $4, $5) \
-             ON CONFLICT (place_id, source_url) DO UPDATE \
-             SET attribution = EXCLUDED.attribution, \
-                 is_verified = reviews.is_verified OR EXCLUDED.is_verified \
-             RETURNING review_id",
-        )
-        .bind(&generated_review_id)
-        .bind(&place_id)
-        .bind(&source_url)
-        .bind(&attribution)
-        .bind(raw.is_verified)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|err| IngestionError::DatabaseError(err.to_string()))?;
-        report.reviews_upserted += 1;
-
         let chunk = clean_and_extract_chunk(
             &raw.raw_text,
             place_type,
@@ -1481,6 +1435,26 @@ pub async fn ingest_records(
         );
 
         if !chunk.cleaned_text.is_empty() {
+            let review_hash = compute_content_hash(&format!("{place_id}|{source_url}"));
+            let generated_review_id = format!("rev-{}", &review_hash[..16]);
+            let review_id: String = sqlx::query_scalar(
+                "INSERT INTO reviews (review_id, place_id, source_url, attribution, is_verified) \
+                 VALUES ($1, $2, $3, $4, $5) \
+                 ON CONFLICT (place_id, source_url) DO UPDATE \
+                 SET attribution = EXCLUDED.attribution, \
+                     is_verified = reviews.is_verified OR EXCLUDED.is_verified \
+                 RETURNING review_id",
+            )
+            .bind(&generated_review_id)
+            .bind(&place_id)
+            .bind(&source_url)
+            .bind(&attribution)
+            .bind(raw.is_verified)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|err| IngestionError::DatabaseError(err.to_string()))?;
+            report.reviews_upserted += 1;
+
             let chunk_key = compute_content_hash(&format!("{place_id}|{}", chunk.content_hash));
             let chunk_id = format!("chk-{}", &chunk_key[..16]);
             let next_index: i32 = sqlx::query_scalar(

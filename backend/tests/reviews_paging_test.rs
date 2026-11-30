@@ -45,8 +45,8 @@ async fn get_place_reviews_returns_paginated_items_with_network_flag_and_sources
 
     assert_eq!(status_p0, StatusCode::OK);
     assert_eq!(page_0["place_id"], "dl-banh-mi-xiu-mai-bh");
-    assert_eq!(page_0["offset"], 0);
-    assert_eq!(page_0["limit"], 1);
+    assert!(page_0.get("offset").is_none());
+    assert!(page_0.get("limit").is_none());
     assert_eq!(page_0["total_count"], 2);
     assert_eq!(page_0["has_more"], true);
     assert_eq!(page_0["requires_network"], true);
@@ -91,8 +91,6 @@ async fn get_place_reviews_returns_paginated_items_with_network_flag_and_sources
     .await;
 
     assert_eq!(status_p1, StatusCode::OK);
-    assert_eq!(page_1["offset"], 1);
-    assert_eq!(page_1["limit"], 1);
     assert_eq!(page_1["total_count"], 2);
     assert_eq!(page_1["has_more"], false);
     assert_eq!(page_1["requires_network"], true);
@@ -227,9 +225,10 @@ async fn get_place_reviews_preserves_stable_ordering_and_clamps_limit() {
         paged_ids,
         vec!["rev-p-2", "rev-p-4", "rev-p-1", "rev-p-3", "rev-p-5"]
     );
-    assert_eq!(p_clamped_high["limit"], 20);
-    assert_eq!(p_clamped_low["limit"], 1);
+    assert_eq!(p_clamped_high["items"].as_array().unwrap().len(), 5);
+    assert_eq!(p_clamped_high["has_more"], false);
     assert_eq!(p_clamped_low["items"].as_array().unwrap().len(), 1);
+    assert_eq!(p_clamped_low["has_more"], true);
     assert_eq!(p_past_end["items"].as_array().unwrap().len(), 0);
     assert_eq!(p_past_end["has_more"], false);
     assert_eq!(p_past_end["total_count"], 5);
@@ -272,10 +271,59 @@ async fn get_place_reviews_returns_404_for_unknown_place_and_empty_page_when_pla
 
     assert_eq!(empty_status, StatusCode::OK);
     assert_eq!(empty_body["place_id"], "trp-empty-place");
-    assert_eq!(empty_body["offset"], 0);
-    assert_eq!(empty_body["limit"], 5);
+    assert!(empty_body.get("offset").is_none());
+    assert!(empty_body.get("limit").is_none());
     assert_eq!(empty_body["total_count"], 0);
     assert_eq!(empty_body["has_more"], false);
     assert_eq!(empty_body["requires_network"], true);
     assert_eq!(empty_body["items"].as_array().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn get_place_reviews_excludes_chunkless_orphan_reviews_even_if_marked_verified() {
+    let pool = setup_test_pool().await;
+    let test_dest = "test-reviews-chunkless";
+    reset_test_destination(&pool, test_dest).await;
+
+    sqlx::query(
+        "INSERT INTO places (place_id, destination_id, name, place_type, budget_tier, est_cost, avg_duration_mins, coords, tags) \
+         VALUES ('trc-place', $1, 'Quán Test Chunkless', 'eating', 'saving', 35000, 40, ST_SetSRID(ST_MakePoint(108.03, 12.03), 4326)::geography, '{}')",
+    )
+    .bind(test_dest)
+    .execute(&pool)
+    .await
+    .expect("insert place");
+
+    // One chunkless review marked TRUE and one valid review with a chunk.
+    sqlx::query(
+        "INSERT INTO reviews (review_id, place_id, source_url, attribution, is_verified) VALUES \
+         ('rev-trc-orphan', 'trc-place', 'https://www.youtube.com/watch?v=orphan', 'Orphan Channel', TRUE), \
+         ('rev-trc-valid', 'trc-place', 'https://www.tiktok.com/@valid/video/1', '@valid (TikTok)', FALSE)",
+    )
+    .execute(&pool)
+    .await
+    .expect("insert reviews");
+
+    sqlx::query(
+        "INSERT INTO review_chunks (chunk_id, review_id, place_id, chunk_index, cleaned_text, content_hash, is_verified) VALUES \
+         ('chk-trc-valid', 'rev-trc-valid', 'trc-place', 0, 'Món ăn nóng hổi.', 'trc-h1', FALSE)",
+    )
+    .execute(&pool)
+    .await
+    .expect("insert valid chunk");
+
+    let (status, body) = get_reviews_page(
+        backend::build_router(pool.clone()),
+        "/api/places/trc-place/reviews?offset=0&limit=10",
+    )
+    .await;
+
+    cleanup_test_destination(&pool, test_dest).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["total_count"], 1);
+    let items = body["items"].as_array().expect("items");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["review_id"], "rev-trc-valid");
+    assert_eq!(items[0]["verification_status"], "unverified");
 }

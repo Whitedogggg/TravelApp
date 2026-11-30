@@ -73,6 +73,47 @@ impl PlaceType {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TimeSlot {
+    Morning,
+    Lunch,
+    Afternoon,
+    Evening,
+    Night,
+}
+
+impl TimeSlot {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "morning" => Some(Self::Morning),
+            "lunch" => Some(Self::Lunch),
+            "afternoon" => Some(Self::Afternoon),
+            "evening" => Some(Self::Evening),
+            "night" => Some(Self::Night),
+            _ => None,
+        }
+    }
+
+    pub fn as_wire(self) -> &'static str {
+        match self {
+            Self::Morning => "morning",
+            Self::Lunch => "lunch",
+            Self::Afternoon => "afternoon",
+            Self::Evening => "evening",
+            Self::Night => "night",
+        }
+    }
+}
+
+pub fn resolve_price_range(raw_min: i64, raw_max: i64, est_cost: i64) -> (i64, i64) {
+    if raw_max == 0 && est_cost > 0 {
+        (est_cost, est_cost)
+    } else {
+        (raw_min, raw_max)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MovementMode {
@@ -186,7 +227,7 @@ pub struct ItineraryDay {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ItineraryItem {
     pub order: u16,
-    pub time_slot: String,
+    pub time_slot: TimeSlot,
     pub place_id: String,
     pub name: String,
     pub place_type: PlaceType,
@@ -237,7 +278,7 @@ pub struct PlaceRecord {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SelectedSlot {
-    pub time_slot: String,
+    pub time_slot: TimeSlot,
     pub place_id: String,
 }
 
@@ -294,7 +335,7 @@ impl<'a> DaySelectionContext<'a> {
     fn push_slot(
         &mut self,
         slots: &mut Vec<SelectedSlot>,
-        time_slot: &'static str,
+        time_slot: TimeSlot,
         primary: &[&'a PlaceRecord],
         fallback: Option<&[&'a PlaceRecord]>,
     ) {
@@ -304,7 +345,7 @@ impl<'a> DaySelectionContext<'a> {
 
         if let Some(place) = picked {
             slots.push(SelectedSlot {
-                time_slot: time_slot.to_string(),
+                time_slot,
                 place_id: place.place_id.clone(),
             });
             self.prev_stop = Some(place);
@@ -357,6 +398,165 @@ pub fn normalize_preferences(preferences: &[String]) -> Vec<String> {
         .filter(|p| !p.is_empty())
         .collect();
     unique.into_iter().collect()
+}
+
+fn looks_like_email(token: &str) -> bool {
+    let trimmed = token.trim_matches(|c: char| {
+        !c.is_ascii_alphanumeric() && c != '@' && c != '.' && c != '_' && c != '-' && c != '+'
+    });
+    let Some((local, domain)) = trimmed.split_once('@') else {
+        return false;
+    };
+    !local.is_empty() && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.')
+}
+
+fn looks_like_phone(token: &str) -> bool {
+    let digit_count = token.chars().filter(char::is_ascii_digit).count();
+    if digit_count < 8 {
+        return false;
+    }
+    token
+        .chars()
+        .all(|c| c.is_ascii_digit() || matches!(c, '+' | '-' | '.' | '(' | ')' | '/' | ','))
+}
+
+fn strip_compact_phone_runs(input: &str) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+
+    while i < chars.len() {
+        let is_phone_start = chars[i].is_ascii_digit()
+            || (chars[i] == '+' && i + 1 < chars.len() && chars[i + 1].is_ascii_digit())
+            || (chars[i] == '(' && i + 1 < chars.len() && chars[i + 1].is_ascii_digit());
+
+        if is_phone_start {
+            let mut j = i;
+            let mut digits = 0usize;
+            while j < chars.len() {
+                // Do not bridge across range separators like "100.000 - 200.000".
+                if chars[j] == ' '
+                    && j + 2 < chars.len()
+                    && chars[j + 1] == '-'
+                    && chars[j + 2] == ' '
+                {
+                    break;
+                }
+                if chars[j].is_ascii_digit() {
+                    digits += 1;
+                    j += 1;
+                } else if matches!(chars[j], '+' | '-' | '.' | ' ' | '(' | ')') {
+                    j += 1;
+                } else {
+                    break;
+                }
+            }
+            let candidate: String = chars[i..j].iter().collect();
+            let trimmed_candidate = candidate.trim();
+            let looks_like_vnd_thousands = trimmed_candidate.ends_with(".000");
+            if digits >= 8 && !looks_like_vnd_thousands {
+                if !out.ends_with(' ') && !out.is_empty() {
+                    out.push(' ');
+                }
+                i = j;
+                continue;
+            }
+        }
+
+        out.push(chars[i]);
+        i += 1;
+    }
+
+    out
+}
+
+const SENSITIVE_KV_PREFIXES: &[&str] = &[
+    "email:",
+    "email=",
+    "mail:",
+    "mail=",
+    "phone:",
+    "phone=",
+    "tel:",
+    "tel=",
+    "sdt:",
+    "sdt=",
+    "mobile:",
+    "mobile=",
+    "user_id:",
+    "user_id=",
+    "userid:",
+    "userid=",
+    "traveler_id:",
+    "traveler_id=",
+    "device_id:",
+    "device_id=",
+    "authorization:",
+    "authorization=",
+    "bearer:",
+    "bearer=",
+    "token:",
+    "token=",
+    "password:",
+    "password=",
+    "secret:",
+    "secret=",
+    "cccd:",
+    "cccd=",
+    "cmnd:",
+    "cmnd=",
+    "passport:",
+    "passport=",
+    "ssn:",
+    "ssn=",
+    "name:",
+    "name=",
+    "full_name:",
+    "full_name=",
+];
+
+fn is_sensitive_kv_token(token: &str) -> bool {
+    let lower = token.to_ascii_lowercase();
+    SENSITIVE_KV_PREFIXES
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
+}
+
+pub fn strip_pii(raw: &str) -> String {
+    let without_phones = strip_compact_phone_runs(raw);
+    let mut kept_tokens = Vec::new();
+    let mut skip_next = false;
+
+    for token in without_phones.split_whitespace() {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        let lower = token.to_ascii_lowercase();
+        if lower == "bearer" {
+            skip_next = true;
+            continue;
+        }
+        if is_sensitive_kv_token(token) || looks_like_email(token) || looks_like_phone(token) {
+            continue;
+        }
+        kept_tokens.push(token);
+    }
+
+    kept_tokens.join(" ")
+}
+
+pub fn sanitize_preferences(raw: &[String]) -> Vec<String> {
+    let cleaned: Vec<String> = raw
+        .iter()
+        .filter(|item| {
+            let lower = item.trim().to_ascii_lowercase();
+            !lower.starts_with("bearer ") && !is_sensitive_kv_token(item.trim())
+        })
+        .map(|item| strip_pii(item))
+        .filter(|item| !item.is_empty())
+        .collect();
+    normalize_preferences(&cleaned)
 }
 
 pub fn normalize_whitespace(raw: &str) -> String {
@@ -688,7 +888,7 @@ pub fn hydrate_selected_itinerary(
         return None;
     }
 
-    let preferences = normalize_preferences(&request.preferences);
+    let preferences = sanitize_preferences(&request.preferences);
     let place_index: HashMap<&str, &PlaceRecord> =
         places.iter().map(|p| (p.place_id.as_str(), p)).collect();
 
@@ -720,7 +920,7 @@ pub fn hydrate_selected_itinerary(
 
             items.push(ItineraryItem {
                 order: (idx + 1) as u16,
-                time_slot: slot.time_slot.clone(),
+                time_slot: slot.time_slot,
                 place_id: record.place_id.clone(),
                 name: record.name.clone(),
                 place_type: record.place_type,
@@ -820,7 +1020,7 @@ pub fn build_grounded_itinerary(
         return None;
     }
 
-    let preferences = normalize_preferences(&request.preferences);
+    let preferences = sanitize_preferences(&request.preferences);
     let sightseeing = places_of_type(places, PlaceType::Sightseeing);
     let eating = places_of_type(places, PlaceType::Eating);
     let cafes = places_of_type(places, PlaceType::Cafe);
@@ -841,13 +1041,18 @@ pub fn build_grounded_itinerary(
         ctx.reset_day(chosen_lodging);
         let mut planned_slots: Vec<SelectedSlot> = Vec::new();
 
-        ctx.push_slot(&mut planned_slots, "morning", &sightseeing, None);
-        ctx.push_slot(&mut planned_slots, "lunch", &eating, None);
-        ctx.push_slot(&mut planned_slots, "afternoon", &cafes, Some(&sightseeing));
-        ctx.push_slot(&mut planned_slots, "evening", &eating, None);
+        ctx.push_slot(&mut planned_slots, TimeSlot::Morning, &sightseeing, None);
+        ctx.push_slot(&mut planned_slots, TimeSlot::Lunch, &eating, None);
+        ctx.push_slot(
+            &mut planned_slots,
+            TimeSlot::Afternoon,
+            &cafes,
+            Some(&sightseeing),
+        );
+        ctx.push_slot(&mut planned_slots, TimeSlot::Evening, &eating, None);
         if let Some(lodging_place) = chosen_lodging {
             planned_slots.push(SelectedSlot {
-                time_slot: "night".to_string(),
+                time_slot: TimeSlot::Night,
                 place_id: lodging_place.place_id.clone(),
             });
         }
@@ -863,4 +1068,54 @@ pub fn build_grounded_itinerary(
     }
 
     hydrate_selected_itinerary(request, destination_name, places, &selected_days)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hydrate_selected_itinerary_sanitizes_pii_in_preferences_directly() {
+        let req = GenerateItineraryRequest {
+            destination_id: "da-lat".to_string(),
+            days: 1,
+            budget_mode: BudgetMode::Saving,
+            preferences: vec![
+                "good_food".to_string(),
+                "email:alice@example.com".to_string(),
+                "0912345678".to_string(),
+                "Bearer secret-token".to_string(),
+            ],
+            radius_km: None,
+            center_lat: None,
+            center_lng: None,
+            place_types: vec![],
+            budget_tiers: vec![],
+        };
+        let place = PlaceRecord {
+            place_id: "dl-p1".to_string(),
+            name: "Quán Test".to_string(),
+            place_type: PlaceType::Eating,
+            budget_tier: BudgetTier::Saving,
+            est_cost: 35_000,
+            price_min: 30_000,
+            price_max: 40_000,
+            avg_duration_mins: 45,
+            lat: 11.94,
+            lng: 108.43,
+            cluster_id: Some(1),
+            tags: vec!["good_food".to_string()],
+            review_chunks: vec![],
+        };
+        let selected = vec![SelectedDaySlots {
+            day_number: 1,
+            items: vec![SelectedSlot {
+                time_slot: TimeSlot::Lunch,
+                place_id: "dl-p1".to_string(),
+            }],
+        }];
+        let itinerary = hydrate_selected_itinerary(&req, "Đà Lạt".to_string(), &[place], &selected)
+            .expect("hydrated");
+        assert_eq!(itinerary.preferences, vec!["good_food".to_string()]);
+    }
 }

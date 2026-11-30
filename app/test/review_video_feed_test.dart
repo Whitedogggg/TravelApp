@@ -45,8 +45,6 @@ class FakePlaceReviewsApiClient implements PlaceReviewsApiClient {
     return pagesByOffset[offset] ??
         PlaceReviewsPage(
           placeId: placeId,
-          offset: offset,
-          limit: limit,
           totalCount: 0,
           hasMore: false,
           requiresNetwork: true,
@@ -164,8 +162,6 @@ void main() {
         utf8.encode(
           jsonEncode({
             'place_id': 'dl-banh-mi-xiu-mai-bh',
-            'offset': 0,
-            'limit': 5,
             'total_count': 2,
             'has_more': false,
             'requires_network': true,
@@ -173,6 +169,7 @@ void main() {
               {
                 'review_id': 'rev-dl-bm-1',
                 'source_url': 'https://www.tiktok.com/@dalatangi/video/731001',
+                'video_stream_url': 'https://cdn.example.com/streams/731001.mp4',
                 'attribution': '@dalatangi (TikTok)',
                 'verification_status': 'verified',
                 'cleaned_summary': 'Chén xíu mại nóng hổi ăn kèm bánh mì giòn.',
@@ -199,8 +196,6 @@ void main() {
     );
 
     expect(page.placeId, 'dl-banh-mi-xiu-mai-bh');
-    expect(page.offset, 0);
-    expect(page.limit, 5);
     expect(page.totalCount, 2);
     expect(page.hasMore, false);
     expect(page.requiresNetwork, true);
@@ -209,6 +204,10 @@ void main() {
     expect(
       page.items.single.sourceUrl,
       'https://www.tiktok.com/@dalatangi/video/731001',
+    );
+    expect(
+      page.items.single.videoStreamUrl,
+      'https://cdn.example.com/streams/731001.mp4',
     );
     expect(page.items.single.attribution, '@dalatangi (TikTok)');
     expect(
@@ -251,8 +250,6 @@ void main() {
       pagesByOffset: {
         0: const PlaceReviewsPage(
           placeId: 'dl-banh-mi-xiu-mai-bh',
-          offset: 0,
-          limit: 5,
           totalCount: 3,
           hasMore: false,
           requiresNetwork: true,
@@ -260,6 +257,7 @@ void main() {
             ReviewFeedItem(
               reviewId: 'rev-1',
               sourceUrl: 'https://www.tiktok.com/@a/video/1',
+              videoStreamUrl: 'https://cdn.example.com/streams/1.mp4',
               attribution: '@a (TikTok)',
               verificationStatus: ReviewVerificationStatus.verified,
               cleanedSummary: 'Bánh mì nóng giòn buổi sáng.',
@@ -269,6 +267,7 @@ void main() {
             ReviewFeedItem(
               reviewId: 'rev-2',
               sourceUrl: 'https://www.youtube.com/watch?v=2',
+              videoStreamUrl: 'https://cdn.example.com/streams/2.mp4',
               attribution: 'Kênh B (YouTube)',
               verificationStatus: ReviewVerificationStatus.unverified,
               cleanedSummary: 'Sữa đậu nành ấm rất hợp trời lạnh.',
@@ -278,6 +277,7 @@ void main() {
             ReviewFeedItem(
               reviewId: 'rev-3',
               sourceUrl: 'https://www.tiktok.com/@c/video/3',
+              videoStreamUrl: 'https://cdn.example.com/streams/3.mp4',
               attribution: '@c (TikTok)',
               verificationStatus: ReviewVerificationStatus.unverified,
               cleanedSummary: 'Nên đi trước 8h sáng.',
@@ -320,7 +320,10 @@ void main() {
 
     // Only index 0 controller created & active; indices 1 and 2 are NOT created.
     expect(factory.createdControllers, hasLength(1));
-    expect(factory.createdControllers[0].sourceUrl, 'https://www.tiktok.com/@a/video/1');
+    expect(
+      factory.createdControllers[0].sourceUrl,
+      'https://cdn.example.com/streams/1.mp4',
+    );
     expect(factory.createdControllers[0].initializeCalls, 1);
     expect(factory.createdControllers[0].isDisposed, false);
 
@@ -333,7 +336,10 @@ void main() {
     expect(factory.createdControllers, hasLength(2));
     expect(factory.createdControllers[0].isDisposed, true);
     expect(factory.createdControllers[0].disposeCalls, 1);
-    expect(factory.createdControllers[1].sourceUrl, 'https://www.youtube.com/watch?v=2');
+    expect(
+      factory.createdControllers[1].sourceUrl,
+      'https://cdn.example.com/streams/2.mp4',
+    );
     expect(factory.createdControllers[1].isDisposed, false);
     expect(
       factory.createdControllers.where((c) => !c.isDisposed),
@@ -348,8 +354,6 @@ void main() {
       pagesByOffset: {
         0: const PlaceReviewsPage(
           placeId: 'dl-ho-xuan-huong',
-          offset: 0,
-          limit: 2,
           totalCount: 4,
           hasMore: true,
           requiresNetwork: true,
@@ -357,6 +361,7 @@ void main() {
             ReviewFeedItem(
               reviewId: 'rev-1',
               sourceUrl: 'https://www.tiktok.com/@a/video/1',
+              videoStreamUrl: 'https://cdn.example.com/streams/1.mp4',
               attribution: '@a (TikTok)',
               verificationStatus: ReviewVerificationStatus.verified,
               cleanedSummary: 'Sáng sớm mát mẻ.',
@@ -366,6 +371,7 @@ void main() {
             ReviewFeedItem(
               reviewId: 'rev-2',
               sourceUrl: 'https://www.tiktok.com/@b/video/2',
+              videoStreamUrl: 'https://cdn.example.com/streams/2.mp4',
               attribution: '@b (TikTok)',
               verificationStatus: ReviewVerificationStatus.unverified,
               cleanedSummary: 'Hoàng hôn rất đẹp.',
@@ -376,8 +382,6 @@ void main() {
         ),
         2: const PlaceReviewsPage(
           placeId: 'dl-ho-xuan-huong',
-          offset: 2,
-          limit: 2,
           totalCount: 4,
           hasMore: false,
           requiresNetwork: true,
@@ -385,6 +389,7 @@ void main() {
             ReviewFeedItem(
               reviewId: 'rev-3',
               sourceUrl: 'https://www.youtube.com/watch?v=3',
+              videoStreamUrl: 'https://cdn.example.com/streams/3.mp4',
               attribution: 'Kênh C (YouTube)',
               verificationStatus: ReviewVerificationStatus.verified,
               cleanedSummary: 'Đi bộ quanh hồ miễn phí.',
@@ -394,6 +399,7 @@ void main() {
             ReviewFeedItem(
               reviewId: 'rev-4',
               sourceUrl: 'https://www.tiktok.com/@d/video/4',
+              videoStreamUrl: 'https://cdn.example.com/streams/4.mp4',
               attribution: '@d (TikTok)',
               verificationStatus: ReviewVerificationStatus.unverified,
               cleanedSummary: 'Dễ kết hợp đi chợ đêm.',
@@ -451,8 +457,6 @@ void main() {
       pagesByOffset: {
         0: const PlaceReviewsPage(
           placeId: 'dl-banh-mi-xiu-mai-bh',
-          offset: 0,
-          limit: 5,
           totalCount: 1,
           hasMore: false,
           requiresNetwork: true,
@@ -460,6 +464,7 @@ void main() {
             ReviewFeedItem(
               reviewId: 'rev-net-1',
               sourceUrl: 'https://www.tiktok.com/@a/video/net1',
+              videoStreamUrl: 'https://cdn.example.com/streams/net1.mp4',
               attribution: '@a (TikTok)',
               verificationStatus: ReviewVerificationStatus.unverified,
               cleanedSummary: 'Quán ngon buổi sáng.',
@@ -471,7 +476,7 @@ void main() {
       },
     );
     final factory = FakeReviewVideoControllerFactory(
-      failingUrls: {'https://www.tiktok.com/@a/video/net1'},
+      failingUrls: {'https://cdn.example.com/streams/net1.mp4'},
     );
 
     await tester.pumpWidget(
@@ -550,7 +555,7 @@ void main() {
           items: [
             ItineraryItem(
               order: 1,
-              timeSlot: 'lunch',
+              timeSlot: TimeSlot.lunch,
               placeId: 'dl-banh-mi-xiu-mai-bh',
               name: 'Bánh Mì Xíu Mại Bé Linh',
               placeType: PlaceType.eating,
@@ -587,8 +592,6 @@ void main() {
       pagesByOffset: {
         0: const PlaceReviewsPage(
           placeId: 'dl-banh-mi-xiu-mai-bh',
-          offset: 0,
-          limit: 5,
           totalCount: 1,
           hasMore: false,
           requiresNetwork: true,
@@ -596,6 +599,7 @@ void main() {
             ReviewFeedItem(
               reviewId: 'rev-dl-bm-1',
               sourceUrl: 'https://www.tiktok.com/@dalatangi/video/731001',
+              videoStreamUrl: 'https://cdn.example.com/streams/731001.mp4',
               attribution: '@dalatangi (TikTok)',
               verificationStatus: ReviewVerificationStatus.unverified,
               cleanedSummary: 'Chén xíu mại nóng hổi ăn kèm bánh mì giòn.',
@@ -664,5 +668,59 @@ void main() {
     expect(validUrlController.errorMessage, isNotNull);
     validUrlController.dispose();
     expect(validUrlController.isDisposed, true);
+  });
+
+  testWidgets(
+      'ReviewVideoFeed renders honest in-card preview without initializing VideoPlayer for webpage-only sourceUrl',
+      (WidgetTester tester) async {
+    final fakeApi = FakePlaceReviewsApiClient(
+      pagesByOffset: {
+        0: const PlaceReviewsPage(
+          placeId: 'dl-banh-mi-xiu-mai-bh',
+          totalCount: 1,
+          hasMore: false,
+          requiresNetwork: true,
+          items: [
+            ReviewFeedItem(
+              reviewId: 'rev-web-only',
+              sourceUrl: 'https://www.youtube.com/watch?v=webpageOnly1',
+              attribution: 'Dalat Review (YouTube)',
+              verificationStatus: ReviewVerificationStatus.unverified,
+              cleanedSummary: 'Mở link video gốc trên trình duyệt để xem.',
+              highlightedFoods: [],
+              costTips: [],
+            ),
+          ],
+        ),
+      },
+    );
+    final factory = FakeReviewVideoControllerFactory();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReviewVideoFeed(
+            placeId: 'dl-banh-mi-xiu-mai-bh',
+            placeName: 'Bánh Mì Xíu Mại Bé Linh',
+            reviewsApiClient: fakeApi,
+            controllerFactory: factory,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(factory.createdControllers, isEmpty);
+    expect(find.text('Link video gốc (cần mạng để mở)'), findsOneWidget);
+    expect(find.text('Sao chép link video gốc'), findsOneWidget);
+
+    await tester.tap(find.text('Sao chép link video gốc'));
+    await tester.pump();
+    expect(
+      find.text(
+        'Đã sao chép link nguồn: https://www.youtube.com/watch?v=webpageOnly1',
+      ),
+      findsOneWidget,
+    );
   });
 }

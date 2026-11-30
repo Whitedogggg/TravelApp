@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:travelapp/main.dart';
 import 'package:travelapp/models/itinerary.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
@@ -178,7 +180,7 @@ void main() {
             items: [
               ItineraryItem(
                 order: 1,
-                timeSlot: 'morning',
+                timeSlot: TimeSlot.morning,
                 placeId: 'dl-vuon-hoa-thanh-pho',
                 name: 'Vườn Hoa Thành Phố Đà Lạt',
                 placeType: PlaceType.sightseeing,
@@ -194,7 +196,7 @@ void main() {
               ),
               ItineraryItem(
                 order: 2,
-                timeSlot: 'night',
+                timeSlot: TimeSlot.night,
                 placeId: 'dl-resort-ho-tuyen-lam',
                 name: 'Khu Nghỉ Dưỡng Hồ Tuyền Lâm',
                 placeType: PlaceType.lodging,
@@ -222,7 +224,7 @@ void main() {
             items: [
               ItineraryItem(
                 order: 1,
-                timeSlot: 'morning',
+                timeSlot: TimeSlot.morning,
                 placeId: 'dl-doi-che-cau-dat',
                 name: 'Đồi Chè Cầu Đất',
                 placeType: PlaceType.sightseeing,
@@ -306,7 +308,7 @@ void main() {
             items: [
               ItineraryItem(
                 order: 1,
-                timeSlot: 'morning',
+                timeSlot: TimeSlot.morning,
                 placeId: 'dl-ho-xuan-huong',
                 name: 'Hồ Xuân Hương',
                 placeType: PlaceType.sightseeing,
@@ -322,7 +324,7 @@ void main() {
               ),
               ItineraryItem(
                 order: 2,
-                timeSlot: 'lunch',
+                timeSlot: TimeSlot.lunch,
                 placeId: 'dl-banh-mi-xiu-mai-bh',
                 name: 'Bánh Mì Xíu Mại Bé Linh',
                 placeType: PlaceType.eating,
@@ -352,7 +354,7 @@ void main() {
               ),
               ItineraryItem(
                 order: 3,
-                timeSlot: 'evening',
+                timeSlot: TimeSlot.evening,
                 placeId: 'dl-quan-moi',
                 name: 'Quán Mới Mở',
                 placeType: PlaceType.eating,
@@ -533,4 +535,48 @@ void main() {
       throwsA(isA<ApiClientException>().having((e) => e.message, 'message', 'Destination missing')),
     );
   });
+
+  testWidgets('Shows loading skeleton and honest indexed-data copy while generating Itinerary',
+      (WidgetTester tester) async {
+    final completer = Completer<Itinerary>();
+    final pendingClient = _CompleterApiClient(completer.future);
+
+    await tester.pumpWidget(TravelApp(apiClient: pendingClient));
+    await tester.ensureVisible(find.text('Tạo Itinerary'));
+    await tester.tap(find.text('Tạo Itinerary'));
+    await tester.pump();
+
+    expect(
+      find.text('Đang lập Itinerary từ dữ liệu Place và Review đã lập chỉ mục...'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('itinerary-loading-skeleton')), findsOneWidget);
+
+    completer.complete(
+      const Itinerary(
+        destinationId: 'da-lat',
+        destinationName: 'Đà Lạt',
+        daysCount: 1,
+        budgetMode: BudgetMode.saving,
+        preferences: [],
+        currency: 'VND',
+        totalEstCost: 0,
+        costBreakdown: CostBreakdown(food: 0, tickets: 0, movement: 0, lodging: 0),
+        estCostIsEstimate: true,
+        costLabel: 'Chi phí ước tính tham khảo.',
+        days: [],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('itinerary-loading-skeleton')), findsNothing);
+  });
+}
+
+class _CompleterApiClient implements ItineraryApiClient {
+  const _CompleterApiClient(this.future);
+  final Future<Itinerary> future;
+
+  @override
+  Future<Itinerary> generateItinerary(GenerateItineraryRequest request) => future;
 }

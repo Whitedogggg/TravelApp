@@ -107,12 +107,6 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
 
   List<DestinationSummary> _destinations = _defaultDestinations;
 
-  @override
-  void initState() {
-    super.initState();
-    _loadDestinations();
-  }
-
   Future<void> _loadDestinations() async {
     final client = widget.destinationsApiClient ??
         (widget.apiClient is DestinationsApiClient
@@ -186,6 +180,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
   @override
   void initState() {
     super.initState();
+    _loadDestinations();
     _refreshSavedCount();
   }
 

@@ -409,6 +409,8 @@ class Itinerary {
         'cost_breakdown': costBreakdown.toJson(),
         'est_cost_is_estimate': estCostIsEstimate,
         'cost_label': costLabel,
+        if (sourceQualityNote != null)
+          'source_quality_note': sourceQualityNote,
         'days': days.map((day) => day.toJson()).toList(),
       };
 }

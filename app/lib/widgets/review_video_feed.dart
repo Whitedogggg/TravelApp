@@ -232,6 +232,14 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
                 style: Theme.of(context).textTheme.bodySmall,
                 textAlign: TextAlign.center,
               ),
+              const SizedBox(height: 8),
+              Text(
+                'Phạm vi offline chỉ hỗ trợ Itinerary đã lưu trên thiết bị; hãy kết nối mạng để tải video hoặc xem link nguồn trong Itinerary.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                textAlign: TextAlign.center,
+              ),
               const SizedBox(height: 16),
               FilledButton.icon(
                 onPressed: _loadInitialPage,

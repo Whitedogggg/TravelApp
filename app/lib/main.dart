@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:travelapp/screens/itinerary_planner_screen.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
+import 'package:travelapp/services/itinerary_snapshot_store.dart';
 import 'package:travelapp/services/review_video_controller.dart';
 
 void main() {
@@ -13,11 +14,13 @@ class TravelApp extends StatelessWidget {
     this.apiClient,
     this.reviewsApiClient,
     this.videoControllerFactory,
+    this.snapshotStore,
   });
 
   final ItineraryApiClient? apiClient;
   final PlaceReviewsApiClient? reviewsApiClient;
   final ReviewVideoControllerFactory? videoControllerFactory;
+  final ItinerarySnapshotStore? snapshotStore;
 
   @override
   Widget build(BuildContext context) {
@@ -28,6 +31,7 @@ class TravelApp extends StatelessWidget {
         apiClient: apiClient ?? HttpItineraryApiClient(),
         reviewsApiClient: reviewsApiClient,
         videoControllerFactory: videoControllerFactory,
+        snapshotStore: snapshotStore,
       ),
     );
   }

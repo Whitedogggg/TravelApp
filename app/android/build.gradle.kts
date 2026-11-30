@@ -17,6 +17,21 @@ subprojects {
 }
 subprojects {
     project.evaluationDependsOn(":app")
+    if (project.path != ":app") {
+        project.afterEvaluate {
+            val appCompileSdk =
+                (rootProject.project(":app").extensions.findByName("android")
+                    as? com.android.build.api.dsl.ApplicationExtension)?.compileSdk
+            val libAndroid =
+                project.extensions.findByName("android")
+                    as? com.android.build.api.dsl.LibraryExtension
+            if (appCompileSdk != null && libAndroid != null &&
+                (libAndroid.compileSdk == null || libAndroid.compileSdk!! < appCompileSdk)
+            ) {
+                libAndroid.compileSdk = appCompileSdk
+            }
+        }
+    }
 }
 
 tasks.register<Delete>("clean") {

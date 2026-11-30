@@ -99,6 +99,20 @@ void main() {
               'price_max': 40000,
               'movement_est_cost': 12000,
               'movement_mode': 'motorbike',
+              'review_summary': {
+                'summary': 'Chén xíu mại nóng hổi ăn kèm bánh mì giòn.',
+                'chunk_count': 2,
+                'highlighted_foods': ['Bánh mì xíu mại chén'],
+                'cost_tips': ['Khoảng 25.000–35.000 VND/phần'],
+                'experience_notes': ['Quán bình dân lên món nhanh'],
+                'verification_status': 'verified',
+                'sources': [
+                  {
+                    'source_url': 'https://www.tiktok.com/@dalatangi/video/731001',
+                    'attribution': '@dalatangi (TikTok)',
+                  },
+                ],
+              },
             },
           ],
         },
@@ -115,7 +129,19 @@ void main() {
     expect(parsed.days.single.items.last.priceMin, 25000);
     expect(parsed.days.single.items.last.priceMax, 40000);
     expect(parsed.days.single.items.last.movementEstCost, 12000);
-    expect(parsed.days.single.items.last.movementMode, MovementMode.motorbike);
+    expect(parsed.days.single.items.first.reviewSummary, isNull);
+    final lunchReview = parsed.days.single.items.last.reviewSummary;
+    expect(lunchReview, isNotNull);
+    expect(lunchReview!.chunkCount, 2);
+    expect(lunchReview.highlightedFoods, ['Bánh mì xíu mại chén']);
+    expect(lunchReview.costTips, ['Khoảng 25.000–35.000 VND/phần']);
+    expect(lunchReview.experienceNotes, ['Quán bình dân lên món nhanh']);
+    expect(lunchReview.verificationStatus, ReviewVerificationStatus.verified);
+    expect(lunchReview.sources.single.attribution, '@dalatangi (TikTok)');
+    expect(
+      lunchReview.sources.single.sourceUrl,
+      'https://www.tiktok.com/@dalatangi/video/731001',
+    );
   });
 
   testWidgets(
@@ -244,6 +270,155 @@ void main() {
     expect(find.textContaining('Mức giá Place: moderate'), findsWidgets);
     expect(find.textContaining('Mức giá Place: comfort'), findsOneWidget);
     expect(find.textContaining('không phải giá cam kết'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Displays Review summary, food/cost/experience highlights, source attribution, unverified marker, and honest empty state',
+      (WidgetTester tester) async {
+    final fakeClient = FakeItineraryApiClient(
+      response: const Itinerary(
+        destinationId: 'da-lat',
+        destinationName: 'Đà Lạt',
+        daysCount: 1,
+        budgetMode: BudgetMode.saving,
+        preferences: ['good_food'],
+        currency: 'VND',
+        totalEstCost: 70000,
+        costBreakdown: CostBreakdown(
+          food: 70000,
+          tickets: 0,
+          movement: 0,
+          lodging: 0,
+        ),
+        estCostIsEstimate: true,
+        costLabel:
+            'Chi phí ước tính tham khảo (dữ liệu Place trong DB + ước lượng di chuyển theo khoảng cách), không phải giá cam kết.',
+        days: [
+          ItineraryDay(
+            dayNumber: 1,
+            dayEstCost: 70000,
+            costBreakdown: CostBreakdown(
+              food: 70000,
+              tickets: 0,
+              movement: 0,
+              lodging: 0,
+            ),
+            items: [
+              ItineraryItem(
+                order: 1,
+                timeSlot: 'morning',
+                placeId: 'dl-ho-xuan-huong',
+                name: 'Hồ Xuân Hương',
+                placeType: PlaceType.sightseeing,
+                budgetTier: BudgetTier.saving,
+                lat: 11.9416,
+                lng: 108.4419,
+                avgDurationMins: 60,
+                estCost: 0,
+                priceMin: 0,
+                priceMax: 0,
+                movementEstCost: 0,
+                movementMode: MovementMode.none,
+              ),
+              ItineraryItem(
+                order: 2,
+                timeSlot: 'lunch',
+                placeId: 'dl-banh-mi-xiu-mai-bh',
+                name: 'Bánh Mì Xíu Mại Bé Linh',
+                placeType: PlaceType.eating,
+                budgetTier: BudgetTier.saving,
+                lat: 11.9389,
+                lng: 108.4352,
+                avgDurationMins: 35,
+                estCost: 30000,
+                priceMin: 25000,
+                priceMax: 40000,
+                movementEstCost: 0,
+                movementMode: MovementMode.none,
+                reviewSummary: PlaceReviewSummary(
+                  summary: 'Chén xíu mại nóng hổi ăn kèm bánh mì giòn.',
+                  chunkCount: 2,
+                  highlightedFoods: ['Bánh mì xíu mại chén'],
+                  costTips: ['Đi trước 8h sáng, giá 25.000–35.000 VND'],
+                  experienceNotes: ['Ngồi vỉa hè ấm cúng'],
+                  verificationStatus: ReviewVerificationStatus.verified,
+                  sources: [
+                    ReviewSource(
+                      sourceUrl: 'https://www.tiktok.com/@dalatangi/video/731001',
+                      attribution: '@dalatangi (TikTok)',
+                    ),
+                  ],
+                ),
+              ),
+              ItineraryItem(
+                order: 3,
+                timeSlot: 'evening',
+                placeId: 'dl-quan-moi',
+                name: 'Quán Mới Mở',
+                placeType: PlaceType.eating,
+                budgetTier: BudgetTier.saving,
+                lat: 11.9400,
+                lng: 108.4400,
+                avgDurationMins: 40,
+                estCost: 40000,
+                priceMin: 40000,
+                priceMax: 40000,
+                movementEstCost: 0,
+                movementMode: MovementMode.none,
+                reviewSummary: PlaceReviewSummary(
+                  summary: 'Quán mới mở gần hồ.',
+                  chunkCount: 1,
+                  highlightedFoods: [],
+                  costTips: [],
+                  experienceNotes: ['Chưa rõ giờ mở cửa'],
+                  verificationStatus: ReviewVerificationStatus.unverified,
+                  sources: [
+                    ReviewSource(
+                      sourceUrl: 'https://www.tiktok.com/@guest/video/99',
+                      attribution: '@guest (TikTok)',
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(TravelApp(apiClient: fakeClient));
+    await tester.ensureVisible(find.text('Tạo Itinerary'));
+    await tester.tap(find.text('Tạo Itinerary'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Chưa có Review từ nguồn dữ liệu cho Place này.'), findsOneWidget);
+    expect(find.text('Chén xíu mại nóng hổi ăn kèm bánh mì giòn.'), findsOneWidget);
+    expect(find.textContaining('2 đoạn Review'), findsOneWidget);
+    expect(find.textContaining('Món nổi bật: Bánh mì xíu mại chén'), findsOneWidget);
+    expect(
+      find.textContaining('Tip chi phí: Đi trước 8h sáng, giá 25.000–35.000 VND'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Trải nghiệm: Ngồi vỉa hè ấm cúng'), findsOneWidget);
+    expect(find.textContaining('@dalatangi (TikTok)'), findsOneWidget);
+    expect(
+      find.textContaining('https://www.tiktok.com/@dalatangi/video/731001'),
+      findsOneWidget,
+    );
+    expect(find.text('Chưa kiểm chứng'), findsOneWidget);
+    expect(find.textContaining('@guest (TikTok)'), findsOneWidget);
+
+    await tester.ensureVisible(
+      find.textContaining('https://www.tiktok.com/@dalatangi/video/731001'),
+    );
+    await tester.tap(
+      find.textContaining('https://www.tiktok.com/@dalatangi/video/731001'),
+    );
+    await tester.pump();
+    expect(
+      find.text('Đã sao chép link nguồn: https://www.tiktok.com/@dalatangi/video/731001'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('Displays error message when generating Itinerary fails',

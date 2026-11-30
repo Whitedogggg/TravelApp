@@ -65,6 +65,33 @@ pub enum MovementMode {
     PrivateCar,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewVerificationStatus {
+    Verified,
+    Unverified,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewSource {
+    pub source_url: String,
+    pub attribution: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaceReviewSummary {
+    pub summary: String,
+    pub chunk_count: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub highlighted_foods: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cost_tips: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub experience_notes: Vec<String>,
+    pub verification_status: ReviewVerificationStatus,
+    pub sources: Vec<ReviewSource>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct CostBreakdown {
     pub food: i64,
@@ -143,6 +170,19 @@ pub struct ItineraryItem {
     pub price_max: i64,
     pub movement_est_cost: i64,
     pub movement_mode: MovementMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_summary: Option<PlaceReviewSummary>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ReviewChunkRecord {
+    pub cleaned_text: String,
+    pub highlight_food: Option<String>,
+    pub cost_tip: Option<String>,
+    pub experience_note: Option<String>,
+    pub source_url: String,
+    pub attribution: String,
+    pub is_verified: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -158,6 +198,7 @@ pub struct PlaceRecord {
     pub lat: f64,
     pub lng: f64,
     pub tags: Vec<String>,
+    pub review_chunks: Vec<ReviewChunkRecord>,
 }
 
 struct PlannedSlot {
@@ -258,6 +299,176 @@ fn normalize_preferences(preferences: &[String]) -> Vec<String> {
         .filter(|p| !p.is_empty())
         .collect();
     unique.into_iter().collect()
+}
+
+fn normalize_whitespace(raw: &str) -> String {
+    let filtered: String = raw
+        .chars()
+        .map(|ch| {
+            if ch.is_control() || matches!(ch, '\u{200B}'..='\u{200D}' | '\u{FEFF}') {
+                ' '
+            } else {
+                ch
+            }
+        })
+        .collect();
+
+    filtered.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn is_social_hashtag(token: &str) -> bool {
+    let Some(rest) = token.strip_prefix('#') else {
+        return false;
+    };
+    rest.chars().any(char::is_alphabetic)
+}
+
+fn clean_review_text(raw: &str) -> String {
+    normalize_whitespace(raw)
+        .split_whitespace()
+        .filter(|token| !is_social_hashtag(token))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+struct UniqueCleanList {
+    items: Vec<String>,
+    seen: HashSet<String>,
+    limit: usize,
+}
+
+impl UniqueCleanList {
+    fn new(limit: usize) -> Self {
+        Self {
+            items: Vec::new(),
+            seen: HashSet::new(),
+            limit,
+        }
+    }
+
+    fn push_cleaned(&mut self, raw: Option<&str>) {
+        if self.items.len() >= self.limit {
+            return;
+        }
+        let Some(raw_text) = raw else {
+            return;
+        };
+        let cleaned = clean_review_text(raw_text);
+        if cleaned.is_empty() {
+            return;
+        }
+        if self.seen.insert(cleaned.to_lowercase()) {
+            self.items.push(cleaned);
+        }
+    }
+}
+
+fn chunk_relevance_score(
+    chunk: &ReviewChunkRecord,
+    budget_mode: BudgetMode,
+    preferences: &[String],
+) -> i32 {
+    let mut score = 0;
+    if chunk.is_verified {
+        score += 2;
+    }
+    if budget_mode == BudgetMode::Saving && chunk.cost_tip.is_some() {
+        score += 4;
+    }
+    if preferences.iter().any(|p| p == "good_food") && chunk.highlight_food.is_some() {
+        score += 4;
+    }
+    if preferences.iter().any(|p| {
+        matches!(
+            p.as_str(),
+            PREF_REST | PREF_LESS_TRAVEL | PREF_LODGING_QUALITY | PREF_TOTAL_COMFORT | "nice_views"
+        )
+    }) && chunk.experience_note.is_some()
+    {
+        score += 3;
+    }
+    score
+}
+
+fn summarize_place_reviews(
+    chunks: &[ReviewChunkRecord],
+    budget_mode: BudgetMode,
+    preferences: &[String],
+) -> Option<PlaceReviewSummary> {
+    const MAX_SUMMARY_CHUNKS: usize = 2;
+    const MAX_HIGHLIGHTS: usize = 3;
+    const MAX_SOURCES: usize = 3;
+
+    let mut ordered_chunks: Vec<&ReviewChunkRecord> = chunks.iter().collect();
+    ordered_chunks.sort_by(|a, b| {
+        chunk_relevance_score(b, budget_mode, preferences).cmp(&chunk_relevance_score(
+            a,
+            budget_mode,
+            preferences,
+        ))
+    });
+
+    let mut seen_chunks = HashSet::new();
+    let mut unique_texts = Vec::new();
+    let mut chunk_count = 0usize;
+
+    let mut highlighted_foods = UniqueCleanList::new(MAX_HIGHLIGHTS);
+    let mut cost_tips = UniqueCleanList::new(MAX_HIGHLIGHTS);
+    let mut experience_notes = UniqueCleanList::new(MAX_HIGHLIGHTS);
+    let mut seen_sources = HashSet::new();
+    let mut sources = Vec::new();
+    let mut all_verified = true;
+
+    for chunk in ordered_chunks {
+        let cleaned = clean_review_text(&chunk.cleaned_text);
+        if cleaned.is_empty() {
+            continue;
+        }
+        let chunk_key = cleaned.to_lowercase();
+        if seen_chunks.insert(chunk_key) {
+            chunk_count += 1;
+            if unique_texts.len() < MAX_SUMMARY_CHUNKS {
+                unique_texts.push(cleaned);
+            }
+        }
+
+        all_verified &= chunk.is_verified;
+
+        highlighted_foods.push_cleaned(chunk.highlight_food.as_deref());
+        cost_tips.push_cleaned(chunk.cost_tip.as_deref());
+        experience_notes.push_cleaned(chunk.experience_note.as_deref());
+
+        let url = chunk.source_url.trim().trim_end_matches('/');
+        let attribution = normalize_whitespace(&chunk.attribution);
+        if sources.len() < MAX_SOURCES
+            && !url.is_empty()
+            && !attribution.is_empty()
+            && seen_sources.insert(url.to_lowercase())
+        {
+            sources.push(ReviewSource {
+                source_url: url.to_string(),
+                attribution,
+            });
+        }
+    }
+
+    if chunk_count == 0 || sources.is_empty() {
+        return None;
+    }
+
+    Some(PlaceReviewSummary {
+        summary: unique_texts.join(" "),
+        chunk_count,
+        highlighted_foods: highlighted_foods.items,
+        cost_tips: cost_tips.items,
+        experience_notes: experience_notes.items,
+        verification_status: if all_verified {
+            ReviewVerificationStatus::Verified
+        } else {
+            ReviewVerificationStatus::Unverified
+        },
+        sources,
+    })
 }
 
 fn haversine_km(lat1: f64, lng1: f64, lat2: f64, lng2: f64) -> f64 {
@@ -475,6 +686,11 @@ pub fn build_grounded_itinerary(
                     price_max: record.price_max,
                     movement_est_cost,
                     movement_mode,
+                    review_summary: summarize_place_reviews(
+                        &record.review_chunks,
+                        request.budget_mode,
+                        &preferences,
+                    ),
                 });
                 prev_record = Some(record);
             }

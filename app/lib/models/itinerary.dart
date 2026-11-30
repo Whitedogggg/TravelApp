@@ -63,6 +63,80 @@ enum MovementMode {
       );
 }
 
+enum ReviewVerificationStatus {
+  verified('verified'),
+  unverified('unverified');
+
+  const ReviewVerificationStatus(this.wireValue);
+  final String wireValue;
+
+  static ReviewVerificationStatus fromWire(String raw) => _parseWireEnum(
+        ReviewVerificationStatus.values,
+        (s) => s.wireValue,
+        raw,
+        'ReviewVerificationStatus',
+      );
+}
+
+class ReviewSource {
+  const ReviewSource({
+    required this.sourceUrl,
+    required this.attribution,
+  });
+
+  final String sourceUrl;
+  final String attribution;
+
+  factory ReviewSource.fromJson(Map<String, dynamic> json) {
+    return ReviewSource(
+      sourceUrl: json['source_url'] as String,
+      attribution: json['attribution'] as String,
+    );
+  }
+}
+
+class PlaceReviewSummary {
+  const PlaceReviewSummary({
+    required this.summary,
+    required this.chunkCount,
+    required this.highlightedFoods,
+    required this.costTips,
+    required this.experienceNotes,
+    required this.verificationStatus,
+    required this.sources,
+  });
+
+  final String summary;
+  final int chunkCount;
+  final List<String> highlightedFoods;
+  final List<String> costTips;
+  final List<String> experienceNotes;
+  final ReviewVerificationStatus verificationStatus;
+  final List<ReviewSource> sources;
+
+  factory PlaceReviewSummary.fromJson(Map<String, dynamic> json) {
+    List<String> parseStrings(String key) =>
+        ((json[key] as List<dynamic>?) ?? const [])
+            .map((entry) => entry as String)
+            .toList();
+
+    final rawSources = (json['sources'] as List<dynamic>?) ?? const [];
+    return PlaceReviewSummary(
+      summary: json['summary'] as String,
+      chunkCount: (json['chunk_count'] as num).toInt(),
+      highlightedFoods: parseStrings('highlighted_foods'),
+      costTips: parseStrings('cost_tips'),
+      experienceNotes: parseStrings('experience_notes'),
+      verificationStatus: ReviewVerificationStatus.fromWire(
+        json['verification_status'] as String,
+      ),
+      sources: rawSources
+          .map((src) => ReviewSource.fromJson(src as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+}
+
 class CostBreakdown {
   const CostBreakdown({
     required this.food,
@@ -125,6 +199,7 @@ class ItineraryItem {
     required this.priceMax,
     required this.movementEstCost,
     required this.movementMode,
+    this.reviewSummary,
   });
 
   final int order;
@@ -141,10 +216,12 @@ class ItineraryItem {
   final int priceMax;
   final int movementEstCost;
   final MovementMode movementMode;
+  final PlaceReviewSummary? reviewSummary;
 
   factory ItineraryItem.fromJson(Map<String, dynamic> json) {
     final estCost = (json['est_cost'] as num).toInt();
     final rawMovement = json['movement_mode'] as String?;
+    final rawReview = json['review_summary'] as Map<String, dynamic>?;
     return ItineraryItem(
       order: (json['order'] as num).toInt(),
       timeSlot: json['time_slot'] as String,
@@ -161,6 +238,8 @@ class ItineraryItem {
       movementEstCost: (json['movement_est_cost'] as num?)?.toInt() ?? 0,
       movementMode:
           rawMovement != null ? MovementMode.fromWire(rawMovement) : MovementMode.none,
+      reviewSummary:
+          rawReview != null ? PlaceReviewSummary.fromJson(rawReview) : null,
     );
   }
 }

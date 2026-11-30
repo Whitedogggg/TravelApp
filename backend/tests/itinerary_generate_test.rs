@@ -10,6 +10,27 @@ async fn setup_test_pool() -> sqlx::PgPool {
         .expect("connect to PostgreSQL + PostGIS and run migrations")
 }
 
+async fn reset_test_destination(pool: &sqlx::PgPool, destination_id: &str, name: &str) {
+    cleanup_test_destination(pool, destination_id).await;
+    sqlx::query(
+        "INSERT INTO destinations (destination_id, name, province, center) \
+         VALUES ($1, $2, 'Test Province', ST_SetSRID(ST_MakePoint(108.0, 12.0), 4326)::geography)",
+    )
+    .bind(destination_id)
+    .bind(name)
+    .execute(pool)
+    .await
+    .expect("insert test destination");
+}
+
+async fn cleanup_test_destination(pool: &sqlx::PgPool, destination_id: &str) {
+    sqlx::query("DELETE FROM destinations WHERE destination_id = $1")
+        .bind(destination_id)
+        .execute(pool)
+        .await
+        .expect("cleanup test destination");
+}
+
 async fn post_generate(app: axum::Router, payload: Value) -> (StatusCode, Value) {
     let response = app
         .oneshot(
@@ -78,7 +99,6 @@ async fn post_generate_returns_grounded_day_by_day_itinerary_for_da_lat() {
     let mut recomputed_movement: i64 = 0;
     let mut recomputed_lodging: i64 = 0;
     for (idx, item) in items.iter().enumerate() {
-        assert!(item.get("review").is_none());
         let place_id = item["place_id"].as_str().expect("place_id string");
         let db_row: (String, String, String, i64, i64, i64, i32, f64, f64) = sqlx::query_as(
             "SELECT name, place_type, budget_tier, est_cost, price_min, price_max, avg_duration_mins, \
@@ -143,21 +163,7 @@ async fn post_generate_returns_grounded_day_by_day_itinerary_for_da_lat() {
 async fn post_generate_recomputes_literal_est_cost_without_duplicating_day_place() {
     let pool = setup_test_pool().await;
     let test_dest = "test-cost-slice";
-
-    sqlx::query("DELETE FROM destinations WHERE destination_id = $1")
-        .bind(test_dest)
-        .execute(&pool)
-        .await
-        .expect("cleanup old fixture");
-
-    sqlx::query(
-        "INSERT INTO destinations (destination_id, name, province, center) \
-         VALUES ($1, 'Test City', 'Test Province', ST_SetSRID(ST_MakePoint(108.0, 12.0), 4326)::geography)",
-    )
-    .bind(test_dest)
-    .execute(&pool)
-    .await
-    .expect("insert test destination");
+    reset_test_destination(&pool, test_dest, "Test City").await;
 
     sqlx::query(
         "INSERT INTO places (place_id, destination_id, name, place_type, budget_tier, est_cost, avg_duration_mins, coords, tags) VALUES \
@@ -183,11 +189,7 @@ async fn post_generate_recomputes_literal_est_cost_without_duplicating_day_place
     )
     .await;
 
-    sqlx::query("DELETE FROM destinations WHERE destination_id = $1")
-        .bind(test_dest)
-        .execute(&pool)
-        .await
-        .expect("cleanup test fixture");
+    cleanup_test_destination(&pool, test_dest).await;
 
     assert_eq!(status, StatusCode::OK);
     // Literal Place costs: food (40_000 + 35_000 = 75_000) + tickets (25_000) + lodging (300_000) = 400_000
@@ -416,4 +418,283 @@ async fn post_generate_keeps_preferences_separate_and_does_not_conflate_budget_t
         .expect("lodging item");
     assert_eq!(lodging_item["budget_tier"], "moderate");
     assert_eq!(lodge_pref_body["budget_mode"], "saving");
+}
+
+#[tokio::test]
+async fn post_generate_attaches_grounded_review_summary_with_sources_for_da_lat() {
+    let pool = setup_test_pool().await;
+    let app = backend::build_router(pool.clone());
+
+    let (status, body) = post_generate(
+        app,
+        json!({
+            "destination_id": "da-lat",
+            "days": 1,
+            "budget_mode": "saving",
+            "preferences": ["good_food"]
+        }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    let items = body["days"][0]["items"].as_array().expect("day 1 items");
+    assert!(!items.is_empty());
+
+    let mut saw_food_highlight = false;
+    let mut saw_cost_tip = false;
+    let mut saw_experience = false;
+
+    for item in items {
+        let place_id = item["place_id"].as_str().expect("place_id");
+        let review_summary = item["review_summary"]
+            .as_object()
+            .expect("da-lat Place should have pre-indexed review_summary");
+
+        assert!(
+            !review_summary["summary"].as_str().unwrap_or("").is_empty(),
+            "expected non-empty Review summary for {place_id}"
+        );
+        assert!(
+            review_summary["chunk_count"].as_u64().unwrap_or(0) >= 1,
+            "expected at least 1 ReviewChunk for {place_id}"
+        );
+        assert!(
+            matches!(
+                review_summary["verification_status"].as_str(),
+                Some("verified" | "unverified")
+            ),
+            "expected valid verification_status for {place_id}"
+        );
+
+        let sources = review_summary["sources"]
+            .as_array()
+            .expect("review sources array");
+        assert!(
+            !sources.is_empty(),
+            "expected source attribution for {place_id}"
+        );
+
+        let db_sources: Vec<(String, String)> =
+            sqlx::query_as("SELECT source_url, attribution FROM reviews WHERE place_id = $1")
+                .bind(place_id)
+                .fetch_all(&pool)
+                .await
+                .expect("fetch DB review sources");
+
+        for src in sources {
+            let url = src["source_url"].as_str().expect("source_url");
+            let attr = src["attribution"].as_str().expect("attribution");
+            assert!(
+                db_sources
+                    .iter()
+                    .any(|(db_url, db_attr)| db_url == url && db_attr == attr),
+                "source ({url}, {attr}) for {place_id} must exist in DB reviews"
+            );
+        }
+
+        if let Some(foods) = review_summary
+            .get("highlighted_foods")
+            .and_then(Value::as_array)
+            && !foods.is_empty()
+        {
+            saw_food_highlight = true;
+        }
+        if let Some(tips) = review_summary.get("cost_tips").and_then(Value::as_array)
+            && !tips.is_empty()
+        {
+            saw_cost_tip = true;
+        }
+        if let Some(notes) = review_summary
+            .get("experience_notes")
+            .and_then(Value::as_array)
+            && !notes.is_empty()
+        {
+            saw_experience = true;
+        }
+    }
+
+    assert!(
+        saw_food_highlight,
+        "expected highlighted_foods in da-lat itinerary"
+    );
+    assert!(saw_cost_tip, "expected cost_tips in da-lat itinerary");
+    assert!(
+        saw_experience,
+        "expected experience_notes in da-lat itinerary"
+    );
+}
+
+#[tokio::test]
+async fn post_generate_cleans_and_deduplicates_review_chunks_and_sources() {
+    let pool = setup_test_pool().await;
+    let test_dest = "test-review-dedup";
+    reset_test_destination(&pool, test_dest, "Test Dedup City").await;
+
+    sqlx::query(
+        "INSERT INTO places (place_id, destination_id, name, place_type, budget_tier, est_cost, avg_duration_mins, coords, tags) VALUES \
+         ('trd-eat', $1, 'Quán Bánh Căn', 'eating', 'saving', 30000, 40, ST_SetSRID(ST_MakePoint(108.01, 12.01), 4326)::geography, '{}')",
+    )
+    .bind(test_dest)
+    .execute(&pool)
+    .await
+    .expect("insert test place");
+
+    sqlx::query(
+        "INSERT INTO reviews (review_id, place_id, source_url, attribution, is_verified) VALUES \
+         ('rev-trd-1', 'trd-eat', 'https://www.tiktok.com/@creator/video/1', '@creator #1 (TikTok)', TRUE), \
+         ('rev-trd-2', 'trd-eat', 'https://www.tiktok.com/@creator/video/1/', '@creator #1 (TikTok)', TRUE), \
+         ('rev-trd-3', 'trd-eat', 'https://www.youtube.com/watch?v=abc', 'Kênh A (YouTube)', TRUE)",
+    )
+    .execute(&pool)
+    .await
+    .expect("insert test reviews");
+
+    sqlx::query(
+        "INSERT INTO review_chunks (chunk_id, review_id, place_id, chunk_index, cleaned_text, content_hash, highlight_food, cost_tip, experience_note, is_verified) VALUES \
+         ('chk-trd-1', 'rev-trd-1', 'trd-eat', 0, E'  Top #1 bánh căn nóng\\n\\ngiòn.   #dalat #food  ', 'h1', '  Bánh căn trứng cút #ngon ', ' Khoảng 30.000 VND ', ' Ngồi quầy ấm ', TRUE), \
+         ('chk-trd-2', 'rev-trd-2', 'trd-eat', 1, 'TOP #1 BÁNH CĂN NÓNG GIÒN. #review', 'h2', 'Bánh căn trứng cút', 'Khoảng 30.000 VND', NULL, TRUE), \
+         ('chk-trd-3', 'rev-trd-3', 'trd-eat', 2, 'Quán mở từ 7h sáng, nước chấm vừa vị.', 'h3', 'Bánh căn trứng cút', 'Đi trước 8h để không phải đợi', NULL, TRUE)",
+    )
+    .execute(&pool)
+    .await
+    .expect("insert test review chunks");
+
+    let app = backend::build_router(pool.clone());
+    let (status, body) = post_generate(
+        app,
+        json!({
+            "destination_id": test_dest,
+            "days": 1,
+            "budget_mode": "saving",
+            "preferences": []
+        }),
+    )
+    .await;
+
+    cleanup_test_destination(&pool, test_dest).await;
+
+    assert_eq!(status, StatusCode::OK);
+    let item = &body["days"][0]["items"][0];
+    let review_summary = item["review_summary"].as_object().expect("review_summary");
+
+    assert_eq!(review_summary["chunk_count"].as_u64(), Some(2));
+    assert_eq!(
+        review_summary["summary"].as_str(),
+        Some("Top #1 bánh căn nóng giòn. Quán mở từ 7h sáng, nước chấm vừa vị.")
+    );
+    assert_eq!(
+        review_summary["highlighted_foods"],
+        json!(["Bánh căn trứng cút"])
+    );
+    assert_eq!(
+        review_summary["cost_tips"],
+        json!(["Khoảng 30.000 VND", "Đi trước 8h để không phải đợi"])
+    );
+    assert_eq!(review_summary["experience_notes"], json!(["Ngồi quầy ấm"]));
+    assert_eq!(review_summary["verification_status"], "verified");
+    assert_eq!(
+        review_summary["sources"],
+        json!([
+            {
+                "source_url": "https://www.tiktok.com/@creator/video/1",
+                "attribution": "@creator #1 (TikTok)"
+            },
+            {
+                "source_url": "https://www.youtube.com/watch?v=abc",
+                "attribution": "Kênh A (YouTube)"
+            }
+        ])
+    );
+}
+
+#[tokio::test]
+async fn post_generate_never_invents_review_and_omits_unknowns_or_marks_unverified() {
+    let pool = setup_test_pool().await;
+    let test_dest = "test-review-honesty";
+    reset_test_destination(&pool, test_dest, "Test Honesty City").await;
+
+    sqlx::query(
+        "INSERT INTO places (place_id, destination_id, name, place_type, budget_tier, est_cost, avg_duration_mins, coords, tags) VALUES \
+         ('trh-no-review', $1, 'Công Viên Mới', 'sightseeing', 'saving', 0, 45, ST_SetSRID(ST_MakePoint(108.01, 12.01), 4326)::geography, '{}'), \
+         ('trh-unverified', $1, 'Quán Mới Mở', 'eating', 'saving', 40000, 45, ST_SetSRID(ST_MakePoint(108.02, 12.02), 4326)::geography, '{}')",
+    )
+    .bind(test_dest)
+    .execute(&pool)
+    .await
+    .expect("insert test places");
+
+    sqlx::query(
+        "INSERT INTO reviews (review_id, place_id, source_url, attribution, is_verified) VALUES \
+         ('rev-trh-1', 'trh-unverified', 'https://www.tiktok.com/@guest/video/99', '@guest (TikTok)', FALSE)",
+    )
+    .execute(&pool)
+    .await
+    .expect("insert unverified review");
+
+    sqlx::query(
+        "INSERT INTO review_chunks (chunk_id, review_id, place_id, chunk_index, cleaned_text, content_hash, highlight_food, cost_tip, experience_note, is_verified) VALUES \
+         ('chk-trh-1', 'rev-trh-1', 'trh-unverified', 0, 'Quán mới mở gần hồ.', 'trh-h1', NULL, NULL, 'Chưa rõ giờ mở cửa.', FALSE)",
+    )
+    .execute(&pool)
+    .await
+    .expect("insert unverified chunk");
+
+    // Composite FK must reject attaching a ReviewChunk from a different Place.
+    let cross_place_insert = sqlx::query(
+        "INSERT INTO review_chunks (chunk_id, review_id, place_id, chunk_index, cleaned_text, content_hash, is_verified) VALUES \
+         ('chk-trh-cross', 'rev-trh-1', 'trh-no-review', 0, 'Mismatch', 'trh-cross', FALSE)",
+    )
+    .execute(&pool)
+    .await;
+    assert!(
+        cross_place_insert.is_err(),
+        "DB schema must reject attaching a Review from another Place"
+    );
+
+    let app = backend::build_router(pool.clone());
+    let (status, body) = post_generate(
+        app,
+        json!({
+            "destination_id": test_dest,
+            "days": 1,
+            "budget_mode": "saving",
+            "preferences": []
+        }),
+    )
+    .await;
+
+    cleanup_test_destination(&pool, test_dest).await;
+
+    assert_eq!(status, StatusCode::OK);
+    let items = body["days"][0]["items"].as_array().expect("items");
+
+    let no_review_item = items
+        .iter()
+        .find(|item| item["place_id"] == "trh-no-review")
+        .expect("trh-no-review item");
+    assert!(
+        no_review_item.get("review_summary").is_none(),
+        "Place with no DB Review must not have an invented review_summary"
+    );
+
+    let unverified_item = items
+        .iter()
+        .find(|item| item["place_id"] == "trh-unverified")
+        .expect("trh-unverified item");
+    let unverified_summary = unverified_item["review_summary"]
+        .as_object()
+        .expect("unverified review_summary");
+    assert_eq!(unverified_summary["verification_status"], "unverified");
+    assert!(
+        unverified_summary.get("highlighted_foods").is_none(),
+        "unknown highlighted_foods must be omitted"
+    );
+    assert!(
+        unverified_summary.get("cost_tips").is_none(),
+        "unknown cost_tips must be omitted"
+    );
+    assert_eq!(
+        unverified_summary["experience_notes"],
+        json!(["Chưa rõ giờ mở cửa."])
+    );
 }

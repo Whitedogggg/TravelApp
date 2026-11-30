@@ -1,5 +1,7 @@
 pub mod domain;
 
+use std::collections::HashMap;
+
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -10,7 +12,7 @@ use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
 
 use crate::domain::{
-    BudgetTier, GenerateItineraryRequest, Itinerary, PlaceRecord, PlaceType,
+    BudgetTier, GenerateItineraryRequest, Itinerary, PlaceRecord, PlaceType, ReviewChunkRecord,
     build_grounded_itinerary,
 };
 
@@ -87,6 +89,38 @@ async fn fetch_destination_places(
     .await
     .map_err(|err| ApiError::Internal(err.to_string()))?;
 
+    let review_rows = sqlx::query(
+        "SELECT rc.place_id, rc.cleaned_text, rc.highlight_food, rc.cost_tip, \
+         rc.experience_note, r.source_url, r.attribution, \
+         (r.is_verified AND rc.is_verified) AS is_verified \
+         FROM review_chunks rc \
+         JOIN reviews r ON r.review_id = rc.review_id \
+         JOIN places p ON p.place_id = rc.place_id \
+         WHERE p.destination_id = $1 \
+         ORDER BY rc.place_id ASC, rc.chunk_index ASC, rc.chunk_id ASC",
+    )
+    .bind(destination_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|err| ApiError::Internal(err.to_string()))?;
+
+    let mut chunks_by_place: HashMap<String, Vec<ReviewChunkRecord>> = HashMap::new();
+    for row in review_rows {
+        let place_id: String = row.get("place_id");
+        chunks_by_place
+            .entry(place_id)
+            .or_default()
+            .push(ReviewChunkRecord {
+                cleaned_text: row.get("cleaned_text"),
+                highlight_food: row.get("highlight_food"),
+                cost_tip: row.get("cost_tip"),
+                experience_note: row.get("experience_note"),
+                source_url: row.get("source_url"),
+                attribution: row.get("attribution"),
+                is_verified: row.get("is_verified"),
+            });
+    }
+
     let mut places = Vec::with_capacity(rows.len());
     for row in rows {
         let place_type_raw: String = row.get("place_type");
@@ -107,8 +141,11 @@ async fn fetch_destination_places(
             ApiError::Internal(format!("Invalid budget_tier in DB: {budget_tier_raw}"))
         })?;
 
+        let place_id: String = row.get("place_id");
+        let review_chunks = chunks_by_place.remove(&place_id).unwrap_or_default();
+
         places.push(PlaceRecord {
-            place_id: row.get("place_id"),
+            place_id,
             name: row.get("name"),
             place_type,
             budget_tier,
@@ -119,6 +156,7 @@ async fn fetch_destination_places(
             lat: row.get("lat"),
             lng: row.get("lng"),
             tags: row.get("tags"),
+            review_chunks,
         });
     }
 

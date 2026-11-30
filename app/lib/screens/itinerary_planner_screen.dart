@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:travelapp/models/itinerary.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
@@ -326,7 +327,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
             const SizedBox(height: 6),
             _buildBreakdownChips(context, day.costBreakdown, currency),
             const Divider(),
-            for (final item in day.items)
+            for (final item in day.items) ...[
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: CircleAvatar(child: Text('${item.order}')),
@@ -341,8 +342,103 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                 ),
                 trailing: Text(formatCurrency(item.estCost, currency)),
               ),
+              _buildReviewEvidenceSection(context, item.reviewSummary),
+              const SizedBox(height: 8),
+            ],
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildReviewEvidenceSection(
+    BuildContext context,
+    PlaceReviewSummary? review,
+  ) {
+    final theme = Theme.of(context);
+    if (review == null) {
+      return Padding(
+        padding: const EdgeInsets.only(left: 56, bottom: 4),
+        child: Text(
+          'Chưa có Review từ nguồn dữ liệu cho Place này.',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
+
+    final isUnverified =
+        review.verificationStatus == ReviewVerificationStatus.unverified;
+
+    return Container(
+      margin: const EdgeInsets.only(left: 56, bottom: 4),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                'Review (${review.chunkCount} đoạn Review)',
+                style: theme.textTheme.labelMedium,
+              ),
+              const SizedBox(width: 8),
+              if (isUnverified)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.tertiaryContainer,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    'Chưa kiểm chứng',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onTertiaryContainer,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(review.summary, style: theme.textTheme.bodySmall),
+          for (final section in [
+            ('Món nổi bật', review.highlightedFoods, ', '),
+            ('Tip chi phí', review.costTips, ' • '),
+            ('Trải nghiệm', review.experienceNotes, ' • '),
+          ])
+            if (section.$2.isNotEmpty) ...[
+              const SizedBox(height: 3),
+              Text(
+                '${section.$1}: ${section.$2.join(section.$3)}',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          const SizedBox(height: 4),
+          for (final source in review.sources)
+            InkWell(
+              onTap: () {
+                Clipboard.setData(ClipboardData(text: source.sourceUrl));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Đã sao chép link nguồn: ${source.sourceUrl}')),
+                );
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Text(
+                  'Nguồn: ${source.attribution} — ${source.sourceUrl}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.primary,
+                    decoration: TextDecoration.underline,
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

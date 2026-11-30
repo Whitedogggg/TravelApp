@@ -9,14 +9,14 @@ const PREF_LESS_TRAVEL: &str = "less_travel";
 const PREF_LODGING_QUALITY: &str = "lodging_quality";
 const PREF_TOTAL_COMFORT: &str = "total_comfort";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BudgetMode {
     Saving,
     Comfort,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BudgetTier {
     Saving,
@@ -43,7 +43,7 @@ impl BudgetTier {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlaceType {
     Eating,
@@ -170,6 +170,8 @@ pub struct Itinerary {
     pub cost_breakdown: CostBreakdown,
     pub est_cost_is_estimate: bool,
     pub cost_label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_quality_note: Option<String>,
     pub days: Vec<ItineraryDay>,
 }
 
@@ -759,6 +761,7 @@ pub fn hydrate_selected_itinerary(
     }
 
     let total_est_cost = total_breakdown.total();
+    let source_quality_note = compute_itinerary_source_quality_note(&days);
 
     Some(Itinerary {
         destination_id: request.destination_id.trim().to_string(),
@@ -771,8 +774,41 @@ pub fn hydrate_selected_itinerary(
         cost_breakdown: total_breakdown,
         est_cost_is_estimate: true,
         cost_label: ESTIMATE_COST_LABEL.to_string(),
+        source_quality_note,
         days,
     })
+}
+
+fn compute_itinerary_source_quality_note(days: &[ItineraryDay]) -> Option<String> {
+    let mut missing_reviews = 0usize;
+    let mut unverified_reviews = 0usize;
+
+    for day in days {
+        for item in &day.items {
+            match &item.review_summary {
+                None => missing_reviews += 1,
+                Some(summary)
+                    if summary.verification_status == ReviewVerificationStatus::Unverified =>
+                {
+                    unverified_reviews += 1;
+                }
+                Some(_) => {}
+            }
+        }
+    }
+
+    match (unverified_reviews > 0, missing_reviews > 0) {
+        (true, true) => Some(
+            "Lưu ý chất lượng nguồn: Một số Place trong Itinerary chưa có Review hoặc chỉ có dữ liệu Review tham khảo chưa kiểm chứng (unverified); hãy kiểm tra lại thông tin thực tế trước khi đi.".to_string(),
+        ),
+        (true, false) => Some(
+            "Lưu ý chất lượng nguồn: Dữ liệu Review hiện tại là nguồn tham khảo chưa kiểm chứng (unverified); chi phí và trải nghiệm thực tế có thể thay đổi.".to_string(),
+        ),
+        (false, true) => Some(
+            "Lưu ý chất lượng nguồn: Một số Place trong Itinerary chưa có dữ liệu Review từ nguồn; các thông tin chưa rõ được bỏ qua thay vì suy đoán.".to_string(),
+        ),
+        (false, false) => None,
+    }
 }
 
 pub fn build_grounded_itinerary(

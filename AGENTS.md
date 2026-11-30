@@ -1,5 +1,11 @@
 # AGENTS.md
 
+## Quy tắc ưu tiên: graphify
+
+- **Luôn ưu tiên `graphify` trước khi đọc/tìm code diện rộng**: Nếu `graphify-out/graph.json` tồn tại, chạy `graphify query "<câu hỏi>"` (hoặc `graphify path "<A>" "<B>"` / `graphify explain "<concept>"`) trước khi dùng `rg`/grep hay đọc hàng loạt file; đưa quy tắc này vào prompt của mọi subagent khám phá codebase.
+- **Đọc có mục tiêu**: Chỉ mở file nguồn tại đúng file/dòng mà `graphify` (hoặc kết quả đọc trước đó) đã định vị; chỉ đọc [GRAPH_REPORT.md](graphify-out/GRAPH_REPORT.md) khi cần bức tranh kiến trúc tổng thể.
+- **Giữ đồ thị luôn mới**: Nếu `graphify-out/graph.json` chưa có (máy/clone mới), dựng bằng `/graphify` (hoặc `graphify update .`); sau khi sửa code, chạy `graphify update .` (máy dev đã cài git `post-commit` hook tự rebuild).
+
 ## Môi trường & lệnh kiểm tra
 
 - **Client**: `app/` (Flutter, iOS + Android). **Backend**: `backend/` (Rust, `0.0.0.0:3000`; Android emulator dùng `10.0.2.2:3000`). **DB**: PostgreSQL + PostGIS container `travelapp-postgis` (chưa dùng `pgvector`/`Redis` theo ADR-0003).
@@ -25,4 +31,3 @@ cargo fmt --check; cargo clippy --all-targets -- -D warnings; cargo test; cargo 
 - **Issue tracker & nhãn triage**: Ticket lưu trong `.scratch/<feature>/issues/`; xem [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md) và [docs/agents/triage-labels.md](docs/agents/triage-labels.md).
 - **Coding standards (cho `/code-review` & thiết kế Rust↔Flutter)**: Xem [docs/agents/coding-standards.md](docs/agents/coding-standards.md).
 - **Retro backlog (cải tiến quy trình & tooling)**: Xem [retro-backlog.md](.scratch/self-guided-vietnam-travel/retro-backlog.md).
-- **Knowledge graph (`graphify`)**: Khi `graphify-out/graph.json` tồn tại, chạy `graphify query "<câu hỏi>"` (hoặc `graphify path` / `graphify explain`) trước khi `rg`/đọc file diện rộng; sau khi sửa code, chạy `graphify update .` (git `post-commit` hook đã cài để tự cập nhật).

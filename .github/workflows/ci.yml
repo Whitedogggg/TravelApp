@@ -73,3 +73,7 @@ jobs:
       - name: Test
         working-directory: app
         run: flutter test
+      - name: Build Android debug APK
+        working-directory: app
+        run: flutter build apk --debug
+      # iOS packaging verification (`flutter build ios --no-codesign`) requires macOS + Xcode.

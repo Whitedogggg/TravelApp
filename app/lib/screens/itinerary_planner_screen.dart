@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:travelapp/models/destination.dart';
 import 'package:travelapp/models/itinerary.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
 import 'package:travelapp/services/review_video_controller.dart';
@@ -11,11 +12,13 @@ class ItineraryPlannerScreen extends StatefulWidget {
     super.key,
     required this.apiClient,
     this.reviewsApiClient,
+    this.destinationsApiClient,
     this.videoControllerFactory,
   });
 
   final ItineraryApiClient apiClient;
   final PlaceReviewsApiClient? reviewsApiClient;
+  final DestinationsApiClient? destinationsApiClient;
   final ReviewVideoControllerFactory? videoControllerFactory;
 
   @override
@@ -23,9 +26,115 @@ class ItineraryPlannerScreen extends StatefulWidget {
 }
 
 class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
-  static const Map<String, String> _destinations = {
-    'da-lat': 'Đà Lạt',
-  };
+  static const List<DestinationSummary> _defaultDestinations = [
+    DestinationSummary(
+      destinationId: 'da-lat',
+      name: 'Đà Lạt',
+      province: 'Lâm Đồng',
+      placeCount: 0,
+      verifiedReviewCount: 0,
+      unverifiedReviewCount: 0,
+    ),
+    DestinationSummary(
+      destinationId: 'ha-noi',
+      name: 'Hà Nội',
+      province: 'Hà Nội',
+      placeCount: 0,
+      verifiedReviewCount: 0,
+      unverifiedReviewCount: 0,
+    ),
+    DestinationSummary(
+      destinationId: 'sa-pa',
+      name: 'Sa Pa',
+      province: 'Lào Cai',
+      placeCount: 0,
+      verifiedReviewCount: 0,
+      unverifiedReviewCount: 0,
+    ),
+    DestinationSummary(
+      destinationId: 'hue',
+      name: 'Huế',
+      province: 'Thừa Thiên Huế',
+      placeCount: 0,
+      verifiedReviewCount: 0,
+      unverifiedReviewCount: 0,
+    ),
+    DestinationSummary(
+      destinationId: 'da-nang',
+      name: 'Đà Nẵng',
+      province: 'Đà Nẵng',
+      placeCount: 0,
+      verifiedReviewCount: 0,
+      unverifiedReviewCount: 0,
+    ),
+    DestinationSummary(
+      destinationId: 'hoi-an',
+      name: 'Hội An',
+      province: 'Quảng Nam',
+      placeCount: 0,
+      verifiedReviewCount: 0,
+      unverifiedReviewCount: 0,
+    ),
+    DestinationSummary(
+      destinationId: 'nha-trang',
+      name: 'Nha Trang',
+      province: 'Khánh Hòa',
+      placeCount: 0,
+      verifiedReviewCount: 0,
+      unverifiedReviewCount: 0,
+    ),
+    DestinationSummary(
+      destinationId: 'ho-chi-minh',
+      name: 'TP. Hồ Chí Minh',
+      province: 'TP. Hồ Chí Minh',
+      placeCount: 0,
+      verifiedReviewCount: 0,
+      unverifiedReviewCount: 0,
+    ),
+    DestinationSummary(
+      destinationId: 'phu-quoc',
+      name: 'Phú Quốc',
+      province: 'Kiên Giang',
+      placeCount: 0,
+      verifiedReviewCount: 0,
+      unverifiedReviewCount: 0,
+    ),
+  ];
+
+  List<DestinationSummary> _destinations = _defaultDestinations;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDestinations();
+  }
+
+  Future<void> _loadDestinations() async {
+    final client = widget.destinationsApiClient ??
+        (widget.apiClient is DestinationsApiClient
+            ? widget.apiClient as DestinationsApiClient
+            : null);
+    if (client == null) {
+      return;
+    }
+
+    try {
+      final page = await client.fetchDestinations(offset: 0, limit: 20);
+      if (!mounted || page.items.isEmpty) {
+        return;
+      }
+      setState(() {
+        _destinations = page.items;
+        final hasSelected = page.items
+            .any((item) => item.destinationId == _selectedDestinationId);
+        if (!hasSelected) {
+          _selectedDestinationId = page.items.first.destinationId;
+        }
+      });
+    } catch (_) {
+      // Keep default Vietnam-wide Destination fallback list when offline.
+    }
+  }
 
   static const Map<String, String> _preferenceOptions = {
     'good_food': 'Đồ ăn ngon',
@@ -145,11 +254,11 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                 labelText: 'Destination',
                 border: OutlineInputBorder(),
               ),
-              items: _destinations.entries
+              items: _destinations
                   .map(
-                    (entry) => DropdownMenuItem(
-                      value: entry.key,
-                      child: Text(entry.value),
+                    (dest) => DropdownMenuItem(
+                      value: dest.destinationId,
+                      child: Text(dest.displayLabel),
                     ),
                   )
                   .toList(),
@@ -400,6 +509,45 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                     child: Text(
                       itinerary.costLabel,
                       style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                if (itinerary.sourceQualityNote != null &&
+                    itinerary.sourceQualityNote!.isNotEmpty)
+                  Container(
+                    margin: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .tertiaryContainer
+                          .withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.info_outline,
+                          size: 16,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onTertiaryContainer,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            itinerary.sourceQualityNote!,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onTertiaryContainer,
+                                ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
               ],

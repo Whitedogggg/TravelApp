@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:travelapp/models/destination.dart';
 import 'package:travelapp/models/itinerary.dart';
 import 'package:travelapp/models/review_feed.dart';
 
@@ -14,6 +15,13 @@ abstract interface class PlaceReviewsApiClient {
     String placeId, {
     int offset = 0,
     int limit = 5,
+  });
+}
+
+abstract interface class DestinationsApiClient {
+  Future<DestinationsPage> fetchDestinations({
+    int offset = 0,
+    int limit = 20,
   });
 }
 
@@ -37,7 +45,10 @@ String defaultApiBaseUrl() {
 }
 
 class HttpItineraryApiClient
-    implements ItineraryApiClient, PlaceReviewsApiClient {
+    implements
+        ItineraryApiClient,
+        PlaceReviewsApiClient,
+        DestinationsApiClient {
   HttpItineraryApiClient({
     String? baseUrl,
     http.Client? httpClient,
@@ -84,6 +95,25 @@ class HttpItineraryApiClient
     final decoded =
         jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
     return PlaceReviewsPage.fromJson(decoded);
+  }
+
+  @override
+  Future<DestinationsPage> fetchDestinations({
+    int offset = 0,
+    int limit = 20,
+  }) async {
+    final uri = Uri.parse(
+      '$_baseUrl/api/destinations?offset=$offset&limit=$limit',
+    );
+    final response = await _httpClient.get(uri);
+
+    if (response.statusCode != 200) {
+      throw ApiClientException(_extractErrorMessage(response));
+    }
+
+    final decoded =
+        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    return DestinationsPage.fromJson(decoded);
   }
 
   String _extractErrorMessage(http.Response response) {

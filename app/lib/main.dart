@@ -12,11 +12,13 @@ class TravelApp extends StatelessWidget {
     super.key,
     this.apiClient,
     this.reviewsApiClient,
+    this.destinationsApiClient,
     this.videoControllerFactory,
   });
 
   final ItineraryApiClient? apiClient;
   final PlaceReviewsApiClient? reviewsApiClient;
+  final DestinationsApiClient? destinationsApiClient;
   final ReviewVideoControllerFactory? videoControllerFactory;
 
   @override
@@ -27,6 +29,7 @@ class TravelApp extends StatelessWidget {
       home: ItineraryPlannerScreen(
         apiClient: apiClient ?? HttpItineraryApiClient(),
         reviewsApiClient: reviewsApiClient,
+        destinationsApiClient: destinationsApiClient,
         videoControllerFactory: videoControllerFactory,
       ),
     );

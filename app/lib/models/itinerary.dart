@@ -307,6 +307,7 @@ class Itinerary {
     required this.costBreakdown,
     required this.estCostIsEstimate,
     required this.costLabel,
+    this.sourceQualityNote,
     required this.days,
   });
 
@@ -320,6 +321,7 @@ class Itinerary {
   final CostBreakdown costBreakdown;
   final bool estCostIsEstimate;
   final String costLabel;
+  final String? sourceQualityNote;
   final List<ItineraryDay> days;
 
   factory Itinerary.fromJson(Map<String, dynamic> json) {
@@ -339,6 +341,7 @@ class Itinerary {
       estCostIsEstimate: json['est_cost_is_estimate'] as bool? ?? true,
       costLabel: json['cost_label'] as String? ??
           'Chi phí ước tính tham khảo, không phải giá cam kết.',
+      sourceQualityNote: json['source_quality_note'] as String?,
       days: rawDays
           .map((day) => ItineraryDay.fromJson(day as Map<String, dynamic>))
           .toList(),

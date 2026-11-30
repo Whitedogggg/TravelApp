@@ -1,3 +1,5 @@
+pub mod cache;
+pub mod destinations_api;
 pub mod domain;
 pub mod ingestion;
 pub mod llm;
@@ -15,6 +17,7 @@ use serde::Serialize;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
 
+use crate::cache::{ItineraryTemplateCache, NormalizedTemplateKey};
 use crate::domain::{
     BudgetTier, GenerateItineraryRequest, Itinerary, PlaceRecord, PlaceType, ReviewChunkRecord,
 };
@@ -24,6 +27,7 @@ use crate::llm::{LlmPlannerClient, generate_grounded_itinerary_with_llm, llm_cli
 struct AppState {
     pool: PgPool,
     llm: Arc<dyn LlmPlannerClient>,
+    cache: Arc<ItineraryTemplateCache>,
 }
 
 impl FromRef<AppState> for PgPool {
@@ -117,14 +121,30 @@ pub fn build_router(pool: PgPool) -> Router {
 }
 
 pub fn build_router_with_llm(pool: PgPool, llm: Arc<dyn LlmPlannerClient>) -> Router {
+    build_router_with_llm_and_cache(pool, llm, Arc::new(ItineraryTemplateCache::default()))
+}
+
+pub fn build_router_with_llm_and_cache(
+    pool: PgPool,
+    llm: Arc<dyn LlmPlannerClient>,
+    cache: Arc<ItineraryTemplateCache>,
+) -> Router {
     Router::new()
         .route("/health", get(health))
+        .route(
+            "/api/destinations",
+            get(destinations_api::list_destinations),
+        )
+        .route(
+            "/api/destinations/{destination_id}/places",
+            get(destinations_api::list_destination_places),
+        )
         .route("/api/itineraries/generate", post(generate_itinerary))
         .route(
             "/api/places/{place_id}/reviews",
             get(reviews_api::get_place_reviews),
         )
-        .with_state(AppState { pool, llm })
+        .with_state(AppState { pool, llm, cache })
 }
 
 async fn health() -> Json<serde_json::Value> {
@@ -287,6 +307,11 @@ async fn generate_itinerary(
     }
 
     let radius_meters = validate_spatial_filter(&payload)?;
+    let cache_key = NormalizedTemplateKey::from_request(&payload);
+    if let Some(cached) = state.cache.get(&cache_key) {
+        return Ok(Json(cached));
+    }
+
     let filter = PlaceQueryFilter {
         destination_id: &destination_id,
         radius_meters,
@@ -305,7 +330,7 @@ async fn generate_itinerary(
     };
 
     let (destination_name, places) = fetch_destination_places(&state.pool, &filter).await?;
-    let itinerary = generate_grounded_itinerary_with_llm(
+    let mut itinerary = generate_grounded_itinerary_with_llm(
         state.llm.as_ref(),
         &payload,
         destination_name,
@@ -317,6 +342,8 @@ async fn generate_itinerary(
             "No pre-indexed Places available for Destination '{destination_id}' matching the selected filters"
         ))
     })?;
+    itinerary.preferences = cache_key.preferences.clone();
+    state.cache.insert(cache_key, itinerary.clone());
 
     Ok(Json(itinerary))
 }

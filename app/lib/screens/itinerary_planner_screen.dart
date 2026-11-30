@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:travelapp/models/itinerary.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
+import 'package:travelapp/widgets/itinerary_route_map.dart';
 
 class ItineraryPlannerScreen extends StatefulWidget {
   const ItineraryPlannerScreen({super.key, required this.apiClient});
@@ -26,10 +27,28 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
     'total_comfort': 'Thoải mái tổng thể',
   };
 
+  static const List<(double?, String)> _radiusOptions = [
+    (null, 'Toàn bộ'),
+    (3.0, '3 km'),
+    (5.0, '5 km'),
+    (10.0, '10 km'),
+    (20.0, '20 km'),
+  ];
+
+  static const Map<PlaceType, String> _placeTypeLabels = {
+    PlaceType.eating: 'Ăn uống',
+    PlaceType.sightseeing: 'Tham quan',
+    PlaceType.cafe: 'Cà phê',
+    PlaceType.lodging: 'Lưu trú',
+  };
+
   String _selectedDestinationId = 'da-lat';
   int _selectedDays = 2;
   BudgetMode _selectedBudgetMode = BudgetMode.saving;
   final Set<String> _selectedPreferences = {'good_food'};
+  double? _selectedRadiusKm;
+  final Set<PlaceType> _selectedPlaceTypes = {};
+  final Set<BudgetTier> _selectedBudgetTiers = {};
 
   bool _isLoading = false;
   String? _errorMessage;
@@ -48,6 +67,9 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
           days: _selectedDays,
           budgetMode: _selectedBudgetMode,
           preferences: _selectedPreferences.toList()..sort(),
+          radiusKm: _selectedRadiusKm,
+          placeTypes: _selectedPlaceTypes.toList(),
+          budgetTiers: _selectedBudgetTiers.toList(),
         ),
       );
       if (!mounted) return;
@@ -199,6 +221,84 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                 );
               }).toList(),
             ),
+            const SizedBox(height: 12),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text('Bộ lọc PostGIS nâng cao (tuỳ chọn)'),
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Bán kính quanh trung tâm Destination:'),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: _radiusOptions.map((entry) {
+                          return ChoiceChip(
+                            label: Text(entry.$2),
+                            selected: _selectedRadiusKm == entry.$1,
+                            onSelected: (_) {
+                              setState(() => _selectedRadiusKm = entry.$1);
+                            },
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 10),
+                      const Text('Loại Place:'),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: _placeTypeLabels.entries.map((entry) {
+                          final selected =
+                              _selectedPlaceTypes.contains(entry.key);
+                          return FilterChip(
+                            label: Text(entry.value),
+                            selected: selected,
+                            onSelected: (isSelected) {
+                              setState(() {
+                                if (isSelected) {
+                                  _selectedPlaceTypes.add(entry.key);
+                                } else {
+                                  _selectedPlaceTypes.remove(entry.key);
+                                }
+                              });
+                            },
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 10),
+                      const Text('BudgetTier của Place (tách biệt BudgetMode):'),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: BudgetTier.values.map((tier) {
+                          final selected = _selectedBudgetTiers.contains(tier);
+                          return FilterChip(
+                            label: Text('Tier: ${tier.wireValue}'),
+                            selected: selected,
+                            onSelected: (isSelected) {
+                              setState(() {
+                                if (isSelected) {
+                                  _selectedBudgetTiers.add(tier);
+                                } else {
+                                  _selectedBudgetTiers.remove(tier);
+                                }
+                              });
+                            },
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
@@ -298,6 +398,8 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
           ),
         ),
         const SizedBox(height: 12),
+        ItineraryRouteMap(itinerary: itinerary),
+        const SizedBox(height: 12),
         for (final day in itinerary.days) _buildDayCard(context, day, itinerary.currency),
       ],
     );
@@ -338,6 +440,8 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                   'Khoảng giá: ${formatPriceRange(item.priceMin, item.priceMax, currency)} • '
                   '${item.avgDurationMins} phút\n'
                   '(${item.lat.toStringAsFixed(4)}, ${item.lng.toStringAsFixed(4)})'
+                  '${item.distanceFromPrevKm != null ? ' • Cách Place trước: ${item.distanceFromPrevKm!.toStringAsFixed(2)} km' : ''}'
+                  '${item.clusterId != null ? ' • Cụm ${item.clusterId}' : ''}'
                   '${item.movementEstCost > 0 ? '\nDi chuyển (${item.movementMode.wireValue}): +${formatCurrency(item.movementEstCost, currency)}' : ''}',
                 ),
                 trailing: Text(formatCurrency(item.estCost, currency)),

@@ -350,7 +350,7 @@ fn normalize_preferences(preferences: &[String]) -> Vec<String> {
     unique.into_iter().collect()
 }
 
-fn normalize_whitespace(raw: &str) -> String {
+pub fn normalize_whitespace(raw: &str) -> String {
     let filtered: String = raw
         .chars()
         .map(|ch| {
@@ -372,7 +372,7 @@ fn is_social_hashtag(token: &str) -> bool {
     rest.chars().any(char::is_alphabetic)
 }
 
-fn clean_review_text(raw: &str) -> String {
+pub fn clean_review_text(raw: &str) -> String {
     normalize_whitespace(raw)
         .split_whitespace()
         .filter(|token| !is_social_hashtag(token))

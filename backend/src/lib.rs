@@ -1,11 +1,12 @@
 pub mod domain;
 pub mod ingestion;
 pub mod llm;
+pub mod reviews_api;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{FromRef, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -23,6 +24,12 @@ use crate::llm::{LlmPlannerClient, generate_grounded_itinerary_with_llm, llm_cli
 struct AppState {
     pool: PgPool,
     llm: Arc<dyn LlmPlannerClient>,
+}
+
+impl FromRef<AppState> for PgPool {
+    fn from_ref(state: &AppState) -> Self {
+        state.pool.clone()
+    }
 }
 
 pub const DEFAULT_DATABASE_URL: &str = "postgres://postgres@127.0.0.1:5433/travelapp";
@@ -77,7 +84,7 @@ struct ErrorBody {
     message: String,
 }
 
-enum ApiError {
+pub(crate) enum ApiError {
     BadRequest(String),
     NotFound(String),
     Internal(String),
@@ -113,6 +120,10 @@ pub fn build_router_with_llm(pool: PgPool, llm: Arc<dyn LlmPlannerClient>) -> Ro
     Router::new()
         .route("/health", get(health))
         .route("/api/itineraries/generate", post(generate_itinerary))
+        .route(
+            "/api/places/{place_id}/reviews",
+            get(reviews_api::get_place_reviews),
+        )
         .with_state(AppState { pool, llm })
 }
 

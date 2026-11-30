@@ -1,0 +1,668 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:travelapp/main.dart';
+import 'package:travelapp/models/itinerary.dart';
+import 'package:travelapp/models/review_feed.dart';
+import 'package:travelapp/services/itinerary_api_client.dart';
+import 'package:travelapp/services/review_video_controller.dart';
+import 'package:travelapp/widgets/review_video_feed.dart';
+
+class _StubItineraryApiClient implements ItineraryApiClient {
+  const _StubItineraryApiClient(this.itinerary);
+
+  final Itinerary itinerary;
+
+  @override
+  Future<Itinerary> generateItinerary(GenerateItineraryRequest request) async {
+    return itinerary;
+  }
+}
+
+class FakePlaceReviewsApiClient implements PlaceReviewsApiClient {
+  FakePlaceReviewsApiClient({
+    required this.pagesByOffset,
+    this.error,
+  });
+
+  final Map<int, PlaceReviewsPage> pagesByOffset;
+  Object? error;
+  final List<(int offset, int limit)> requests = [];
+
+  @override
+  Future<PlaceReviewsPage> fetchPlaceReviews(
+    String placeId, {
+    int offset = 0,
+    int limit = 5,
+  }) async {
+    requests.add((offset, limit));
+    if (error != null) {
+      throw error!;
+    }
+    return pagesByOffset[offset] ??
+        PlaceReviewsPage(
+          placeId: placeId,
+          offset: offset,
+          limit: limit,
+          totalCount: 0,
+          hasMore: false,
+          requiresNetwork: true,
+          items: const [],
+        );
+  }
+}
+
+class FakeReviewVideoController extends ReviewVideoSurfaceController {
+  FakeReviewVideoController(this.sourceUrl, {this.shouldFail = false});
+
+  @override
+  final String sourceUrl;
+  final bool shouldFail;
+
+  ReviewVideoPlaybackState _state = ReviewVideoPlaybackState.idle;
+  String? _errorMessage;
+  bool _isPlaying = false;
+  bool _isDisposed = false;
+  int initializeCalls = 0;
+  int disposeCalls = 0;
+
+  @override
+  ReviewVideoPlaybackState get state => _state;
+
+  @override
+  String? get errorMessage => _errorMessage;
+
+  @override
+  bool get isPlaying => _isPlaying;
+
+  @override
+  bool get isDisposed => _isDisposed;
+
+  @override
+  Future<void> initialize() async {
+    if (_isDisposed) return;
+    initializeCalls += 1;
+    if (shouldFail) {
+      _state = ReviewVideoPlaybackState.networkError;
+      _errorMessage = 'Offline stream unavailable';
+      _isPlaying = false;
+      notifyListeners();
+      return;
+    }
+    _state = ReviewVideoPlaybackState.ready;
+    _isPlaying = true;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> play() async {
+    if (_isDisposed) return;
+    _isPlaying = true;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> pause() async {
+    if (_isDisposed) return;
+    _isPlaying = false;
+    notifyListeners();
+  }
+
+  @override
+  Widget buildVideoSurface(BuildContext context) {
+    return ColoredBox(
+      color: Colors.black87,
+      child: Center(
+        child: Text(
+          'Video stream: $sourceUrl',
+          style: const TextStyle(color: Colors.white),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _isDisposed = true;
+    disposeCalls += 1;
+    super.dispose();
+  }
+}
+
+class FakeReviewVideoControllerFactory implements ReviewVideoControllerFactory {
+  FakeReviewVideoControllerFactory({this.failingUrls = const {}});
+
+  final Set<String> failingUrls;
+  final List<FakeReviewVideoController> createdControllers = [];
+
+  @override
+  ReviewVideoSurfaceController create(String sourceUrl) {
+    final controller = FakeReviewVideoController(
+      sourceUrl,
+      shouldFail: failingUrls.contains(sourceUrl),
+    );
+    createdControllers.add(controller);
+    return controller;
+  }
+}
+
+void main() {
+  test(
+      'HttpItineraryApiClient implements PlaceReviewsApiClient and parses PlaceReviewsPage',
+      () async {
+    final mockHttp = MockClient((request) async {
+      expect(request.method, 'GET');
+      expect(
+        request.url.toString(),
+        'http://127.0.0.1:3000/api/places/dl-banh-mi-xiu-mai-bh/reviews?offset=0&limit=5',
+      );
+
+      return http.Response.bytes(
+        utf8.encode(
+          jsonEncode({
+            'place_id': 'dl-banh-mi-xiu-mai-bh',
+            'offset': 0,
+            'limit': 5,
+            'total_count': 2,
+            'has_more': false,
+            'requires_network': true,
+            'items': [
+              {
+                'review_id': 'rev-dl-bm-1',
+                'source_url': 'https://www.tiktok.com/@dalatangi/video/731001',
+                'attribution': '@dalatangi (TikTok)',
+                'verification_status': 'verified',
+                'cleaned_summary': 'Chén xíu mại nóng hổi ăn kèm bánh mì giòn.',
+                'highlighted_foods': ['Bánh mì xíu mại chén'],
+                'cost_tips': ['25.000–35.000 VND/phần'],
+              },
+            ],
+          }),
+        ),
+        200,
+        headers: const {'content-type': 'application/json'},
+      );
+    });
+
+    final PlaceReviewsApiClient client = HttpItineraryApiClient(
+      baseUrl: 'http://127.0.0.1:3000',
+      httpClient: mockHttp,
+    );
+
+    final page = await client.fetchPlaceReviews(
+      'dl-banh-mi-xiu-mai-bh',
+      offset: 0,
+      limit: 5,
+    );
+
+    expect(page.placeId, 'dl-banh-mi-xiu-mai-bh');
+    expect(page.offset, 0);
+    expect(page.limit, 5);
+    expect(page.totalCount, 2);
+    expect(page.hasMore, false);
+    expect(page.requiresNetwork, true);
+    expect(page.items, hasLength(1));
+    expect(page.items.single.reviewId, 'rev-dl-bm-1');
+    expect(
+      page.items.single.sourceUrl,
+      'https://www.tiktok.com/@dalatangi/video/731001',
+    );
+    expect(page.items.single.attribution, '@dalatangi (TikTok)');
+    expect(
+      page.items.single.verificationStatus,
+      ReviewVerificationStatus.verified,
+    );
+    expect(
+      page.items.single.cleanedSummary,
+      'Chén xíu mại nóng hổi ăn kèm bánh mì giòn.',
+    );
+    expect(page.items.single.highlightedFoods, ['Bánh mì xíu mại chén']);
+    expect(page.items.single.costTips, ['25.000–35.000 VND/phần']);
+
+    final failingClient = HttpItineraryApiClient(
+      baseUrl: 'http://127.0.0.1:3000',
+      httpClient: MockClient((_) async {
+        return http.Response(
+          jsonEncode({'error': 'not_found', 'message': 'Place not found'}),
+          404,
+        );
+      }),
+    );
+
+    await expectLater(
+      failingClient.fetchPlaceReviews('missing-place'),
+      throwsA(
+        isA<ApiClientException>().having(
+          (e) => e.message,
+          'message',
+          'Place not found',
+        ),
+      ),
+    );
+  });
+
+  testWidgets(
+      'ReviewVideoFeed renders vertical PageView, initializes only active video controller, disposes previous on swipe, and shows source attribution + network disclaimer',
+      (WidgetTester tester) async {
+    final fakeApi = FakePlaceReviewsApiClient(
+      pagesByOffset: {
+        0: const PlaceReviewsPage(
+          placeId: 'dl-banh-mi-xiu-mai-bh',
+          offset: 0,
+          limit: 5,
+          totalCount: 3,
+          hasMore: false,
+          requiresNetwork: true,
+          items: [
+            ReviewFeedItem(
+              reviewId: 'rev-1',
+              sourceUrl: 'https://www.tiktok.com/@a/video/1',
+              attribution: '@a (TikTok)',
+              verificationStatus: ReviewVerificationStatus.verified,
+              cleanedSummary: 'Bánh mì nóng giòn buổi sáng.',
+              highlightedFoods: ['Xíu mại chén'],
+              costTips: ['25.000 VND'],
+            ),
+            ReviewFeedItem(
+              reviewId: 'rev-2',
+              sourceUrl: 'https://www.youtube.com/watch?v=2',
+              attribution: 'Kênh B (YouTube)',
+              verificationStatus: ReviewVerificationStatus.unverified,
+              cleanedSummary: 'Sữa đậu nành ấm rất hợp trời lạnh.',
+              highlightedFoods: [],
+              costTips: [],
+            ),
+            ReviewFeedItem(
+              reviewId: 'rev-3',
+              sourceUrl: 'https://www.tiktok.com/@c/video/3',
+              attribution: '@c (TikTok)',
+              verificationStatus: ReviewVerificationStatus.unverified,
+              cleanedSummary: 'Nên đi trước 8h sáng.',
+              highlightedFoods: [],
+              costTips: [],
+            ),
+          ],
+        ),
+      },
+    );
+    final factory = FakeReviewVideoControllerFactory();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReviewVideoFeed(
+            placeId: 'dl-banh-mi-xiu-mai-bh',
+            placeName: 'Bánh Mì Xíu Mại Bé Linh',
+            reviewsApiClient: fakeApi,
+            controllerFactory: factory,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Video Review cần kết nối mạng — không đảm bảo xem offline'),
+      findsOneWidget,
+    );
+    expect(find.byType(PageView), findsOneWidget);
+    expect(find.textContaining('@a (TikTok)'), findsOneWidget);
+    expect(
+      find.text('https://www.tiktok.com/@a/video/1'),
+      findsOneWidget,
+    );
+    expect(find.text('Đã kiểm chứng'), findsOneWidget);
+    expect(find.text('Bánh mì nóng giòn buổi sáng.'), findsOneWidget);
+    expect(find.textContaining('Xíu mại chén'), findsOneWidget);
+
+    // Only index 0 controller created & active; indices 1 and 2 are NOT created.
+    expect(factory.createdControllers, hasLength(1));
+    expect(factory.createdControllers[0].sourceUrl, 'https://www.tiktok.com/@a/video/1');
+    expect(factory.createdControllers[0].initializeCalls, 1);
+    expect(factory.createdControllers[0].isDisposed, false);
+
+    // Swipe vertically to page 1.
+    await tester.drag(find.byType(PageView), const Offset(0, -500));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Kênh B (YouTube)'), findsOneWidget);
+    expect(find.text('Chưa kiểm chứng'), findsOneWidget);
+    expect(factory.createdControllers, hasLength(2));
+    expect(factory.createdControllers[0].isDisposed, true);
+    expect(factory.createdControllers[0].disposeCalls, 1);
+    expect(factory.createdControllers[1].sourceUrl, 'https://www.youtube.com/watch?v=2');
+    expect(factory.createdControllers[1].isDisposed, false);
+    expect(
+      factory.createdControllers.where((c) => !c.isDisposed),
+      hasLength(1),
+    );
+  });
+
+  testWidgets(
+      'ReviewVideoFeed lazy-loads next page when swiping near end without fetching all pages upfront',
+      (WidgetTester tester) async {
+    final fakeApi = FakePlaceReviewsApiClient(
+      pagesByOffset: {
+        0: const PlaceReviewsPage(
+          placeId: 'dl-ho-xuan-huong',
+          offset: 0,
+          limit: 2,
+          totalCount: 4,
+          hasMore: true,
+          requiresNetwork: true,
+          items: [
+            ReviewFeedItem(
+              reviewId: 'rev-1',
+              sourceUrl: 'https://www.tiktok.com/@a/video/1',
+              attribution: '@a (TikTok)',
+              verificationStatus: ReviewVerificationStatus.verified,
+              cleanedSummary: 'Sáng sớm mát mẻ.',
+              highlightedFoods: [],
+              costTips: [],
+            ),
+            ReviewFeedItem(
+              reviewId: 'rev-2',
+              sourceUrl: 'https://www.tiktok.com/@b/video/2',
+              attribution: '@b (TikTok)',
+              verificationStatus: ReviewVerificationStatus.unverified,
+              cleanedSummary: 'Hoàng hôn rất đẹp.',
+              highlightedFoods: [],
+              costTips: [],
+            ),
+          ],
+        ),
+        2: const PlaceReviewsPage(
+          placeId: 'dl-ho-xuan-huong',
+          offset: 2,
+          limit: 2,
+          totalCount: 4,
+          hasMore: false,
+          requiresNetwork: true,
+          items: [
+            ReviewFeedItem(
+              reviewId: 'rev-3',
+              sourceUrl: 'https://www.youtube.com/watch?v=3',
+              attribution: 'Kênh C (YouTube)',
+              verificationStatus: ReviewVerificationStatus.verified,
+              cleanedSummary: 'Đi bộ quanh hồ miễn phí.',
+              highlightedFoods: [],
+              costTips: ['Miễn phí'],
+            ),
+            ReviewFeedItem(
+              reviewId: 'rev-4',
+              sourceUrl: 'https://www.tiktok.com/@d/video/4',
+              attribution: '@d (TikTok)',
+              verificationStatus: ReviewVerificationStatus.unverified,
+              cleanedSummary: 'Dễ kết hợp đi chợ đêm.',
+              highlightedFoods: [],
+              costTips: [],
+            ),
+          ],
+        ),
+      },
+    );
+    final factory = FakeReviewVideoControllerFactory();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReviewVideoFeed(
+            placeId: 'dl-ho-xuan-huong',
+            placeName: 'Hồ Xuân Hương',
+            reviewsApiClient: fakeApi,
+            controllerFactory: factory,
+            pageSize: 2,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(fakeApi.requests, [(0, 2)]);
+    expect(find.textContaining('@a (TikTok)'), findsOneWidget);
+
+    // Swipe to page 1 (offset 0, item 2 of 2) -> triggers lazy prefetch of offset 2.
+    await tester.drag(find.byType(PageView), const Offset(0, -500));
+    await tester.pumpAndSettle();
+
+    expect(fakeApi.requests, [(0, 2), (2, 2)]);
+    expect(find.textContaining('@b (TikTok)'), findsOneWidget);
+
+    // Swipe to page 2 (from newly loaded page).
+    await tester.drag(find.byType(PageView), const Offset(0, -500));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Kênh C (YouTube)'), findsOneWidget);
+    expect(find.text('3/4'), findsOneWidget);
+    expect(
+      factory.createdControllers.where((c) => !c.isDisposed),
+      hasLength(1),
+    );
+  });
+
+  testWidgets(
+      'ReviewVideoFeed shows network-needed state and retry on fetch or playback failure while preserving source attribution',
+      (WidgetTester tester) async {
+    final fakeApi = FakePlaceReviewsApiClient(
+      error: const ApiClientException('Mất kết nối mạng'),
+      pagesByOffset: {
+        0: const PlaceReviewsPage(
+          placeId: 'dl-banh-mi-xiu-mai-bh',
+          offset: 0,
+          limit: 5,
+          totalCount: 1,
+          hasMore: false,
+          requiresNetwork: true,
+          items: [
+            ReviewFeedItem(
+              reviewId: 'rev-net-1',
+              sourceUrl: 'https://www.tiktok.com/@a/video/net1',
+              attribution: '@a (TikTok)',
+              verificationStatus: ReviewVerificationStatus.unverified,
+              cleanedSummary: 'Quán ngon buổi sáng.',
+              highlightedFoods: [],
+              costTips: [],
+            ),
+          ],
+        ),
+      },
+    );
+    final factory = FakeReviewVideoControllerFactory(
+      failingUrls: {'https://www.tiktok.com/@a/video/net1'},
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReviewVideoFeed(
+            placeId: 'dl-banh-mi-xiu-mai-bh',
+            placeName: 'Bánh Mì Xíu Mại Bé Linh',
+            reviewsApiClient: fakeApi,
+            controllerFactory: factory,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Không thể tải Video Review — cần kết nối mạng'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Video Review cần kết nối mạng — không đảm bảo xem offline'),
+      findsOneWidget,
+    );
+
+    // Recover network for metadata API, while video stream itself still requires network/fails.
+    fakeApi.error = null;
+    await tester.tap(find.text('Thử lại'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Cần kết nối mạng để phát Video Review'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('@a (TikTok)'), findsOneWidget);
+    expect(find.text('https://www.tiktok.com/@a/video/net1'), findsOneWidget);
+
+    await tester.tap(find.text('https://www.tiktok.com/@a/video/net1'));
+    await tester.pump();
+    expect(
+      find.text('Đã sao chép link nguồn: https://www.tiktok.com/@a/video/net1'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+      'Itinerary text renders without fetching Review videos, and tapping Xem Video Review opens ReviewVideoFeed on demand and disposes on back',
+      (WidgetTester tester) async {
+    const itinerary = Itinerary(
+      destinationId: 'da-lat',
+      destinationName: 'Đà Lạt',
+      daysCount: 1,
+      budgetMode: BudgetMode.saving,
+      preferences: ['good_food'],
+      currency: 'VND',
+      totalEstCost: 30000,
+      costBreakdown: CostBreakdown(
+        food: 30000,
+        tickets: 0,
+        movement: 0,
+        lodging: 0,
+      ),
+      estCostIsEstimate: true,
+      costLabel:
+          'Chi phí ước tính tham khảo (dữ liệu Place trong DB + ước lượng di chuyển theo khoảng cách), không phải giá cam kết.',
+      days: [
+        ItineraryDay(
+          dayNumber: 1,
+          dayEstCost: 30000,
+          costBreakdown: CostBreakdown(
+            food: 30000,
+            tickets: 0,
+            movement: 0,
+            lodging: 0,
+          ),
+          items: [
+            ItineraryItem(
+              order: 1,
+              timeSlot: 'lunch',
+              placeId: 'dl-banh-mi-xiu-mai-bh',
+              name: 'Bánh Mì Xíu Mại Bé Linh',
+              placeType: PlaceType.eating,
+              budgetTier: BudgetTier.saving,
+              lat: 11.9389,
+              lng: 108.4352,
+              avgDurationMins: 35,
+              estCost: 30000,
+              priceMin: 25000,
+              priceMax: 40000,
+              movementEstCost: 0,
+              movementMode: MovementMode.none,
+              reviewSummary: PlaceReviewSummary(
+                summary: 'Chén xíu mại nóng hổi ăn kèm bánh mì giòn.',
+                chunkCount: 2,
+                highlightedFoods: ['Bánh mì xíu mại chén'],
+                costTips: ['25.000–35.000 VND'],
+                experienceNotes: [],
+                verificationStatus: ReviewVerificationStatus.unverified,
+                sources: [
+                  ReviewSource(
+                    sourceUrl: 'https://www.tiktok.com/@dalatangi/video/731001',
+                    attribution: '@dalatangi (TikTok)',
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+
+    final fakeReviewsApi = FakePlaceReviewsApiClient(
+      pagesByOffset: {
+        0: const PlaceReviewsPage(
+          placeId: 'dl-banh-mi-xiu-mai-bh',
+          offset: 0,
+          limit: 5,
+          totalCount: 1,
+          hasMore: false,
+          requiresNetwork: true,
+          items: [
+            ReviewFeedItem(
+              reviewId: 'rev-dl-bm-1',
+              sourceUrl: 'https://www.tiktok.com/@dalatangi/video/731001',
+              attribution: '@dalatangi (TikTok)',
+              verificationStatus: ReviewVerificationStatus.unverified,
+              cleanedSummary: 'Chén xíu mại nóng hổi ăn kèm bánh mì giòn.',
+              highlightedFoods: ['Bánh mì xíu mại chén'],
+              costTips: ['25.000–35.000 VND'],
+            ),
+          ],
+        ),
+      },
+    );
+    final factory = FakeReviewVideoControllerFactory();
+
+    await tester.pumpWidget(
+      TravelApp(
+        apiClient: const _StubItineraryApiClient(itinerary),
+        reviewsApiClient: fakeReviewsApi,
+        videoControllerFactory: factory,
+      ),
+    );
+
+    await tester.ensureVisible(find.text('Tạo Itinerary'));
+    await tester.tap(find.text('Tạo Itinerary'));
+    await tester.pumpAndSettle();
+
+    // Itinerary text renders immediately with zero video network calls or controllers.
+    expect(find.text('Bánh Mì Xíu Mại Bé Linh'), findsOneWidget);
+    expect(
+      find.text('Chén xíu mại nóng hổi ăn kèm bánh mì giòn.'),
+      findsOneWidget,
+    );
+    expect(fakeReviewsApi.requests, isEmpty);
+    expect(factory.createdControllers, isEmpty);
+
+    await tester.ensureVisible(find.text('Xem Video Review'));
+    await tester.tap(find.text('Xem Video Review'));
+    await tester.pumpAndSettle();
+
+    expect(fakeReviewsApi.requests, [(0, 5)]);
+    expect(find.byType(ReviewVideoFeed), findsOneWidget);
+    expect(
+      find.textContaining('Video Review cần kết nối mạng — không đảm bảo xem offline'),
+      findsOneWidget,
+    );
+    expect(factory.createdControllers, hasLength(1));
+    expect(factory.createdControllers.single.isDisposed, false);
+
+    Navigator.of(tester.element(find.byType(ReviewVideoFeed))).pop();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ReviewVideoFeed), findsNothing);
+    expect(factory.createdControllers.single.isDisposed, true);
+  });
+
+  test('VideoPlayerSurfaceController fails safely to networkError without crashing and disposes cleanly', () async {
+    final invalidController = const DefaultReviewVideoControllerFactory().create('not-a-valid-url');
+    await invalidController.initialize();
+    expect(invalidController.state, ReviewVideoPlaybackState.networkError);
+    expect(invalidController.errorMessage, isNotNull);
+    invalidController.dispose();
+    expect(invalidController.isDisposed, true);
+
+    final validUrlController = const DefaultReviewVideoControllerFactory()
+        .create('https://www.tiktok.com/@dalatangi/video/731001');
+    await validUrlController.initialize();
+    expect(validUrlController.state, ReviewVideoPlaybackState.networkError);
+    expect(validUrlController.errorMessage, isNotNull);
+    validUrlController.dispose();
+    expect(validUrlController.isDisposed, true);
+  });
+}

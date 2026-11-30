@@ -1,4 +1,5 @@
 pub mod domain;
+pub mod ingestion;
 
 use std::collections::HashMap;
 

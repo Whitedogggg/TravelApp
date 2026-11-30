@@ -3,6 +3,14 @@ Set-StrictMode -Version Latest
 
 $root = Split-Path -Parent $PSScriptRoot
 
+& (Join-Path $root 'tool\start-postgis.ps1')
+
+$postgis = docker exec travelapp-postgis psql -U postgres -d travelapp -tAc 'SELECT PostGIS_Version();'
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($postgis)) {
+    throw 'PostgreSQL + PostGIS smoke check failed'
+}
+Write-Output "PostGIS smoke check: $postgis"
+
 Push-Location (Join-Path $root 'app')
 try {
     flutter analyze
@@ -24,18 +32,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'cargo clippy failed' }
     cargo test
     if ($LASTEXITCODE -ne 0) { throw 'cargo test failed' }
-    cargo run --quiet
+    cargo run --quiet -- --smoke-check
     if ($LASTEXITCODE -ne 0) { throw 'cargo run failed' }
 }
 finally {
     Pop-Location
 }
-
-& (Join-Path $root 'tool\start-postgis.ps1')
-
-$postgis = docker exec travelapp-postgis psql -U postgres -d travelapp -tAc 'SELECT PostGIS_Version();'
-if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($postgis)) {
-    throw 'PostgreSQL + PostGIS smoke check failed'
-}
-
-Write-Output "PostGIS smoke check: $postgis"

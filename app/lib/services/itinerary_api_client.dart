@@ -1,0 +1,69 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:travelapp/models/itinerary.dart';
+
+abstract interface class ItineraryApiClient {
+  Future<Itinerary> generateItinerary(GenerateItineraryRequest request);
+}
+
+class ApiClientException implements Exception {
+  const ApiClientException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+String defaultApiBaseUrl() {
+  const configured = String.fromEnvironment('API_BASE_URL');
+  if (configured.isNotEmpty) {
+    return configured;
+  }
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    return 'http://10.0.2.2:3000';
+  }
+  return 'http://127.0.0.1:3000';
+}
+
+class HttpItineraryApiClient implements ItineraryApiClient {
+  HttpItineraryApiClient({
+    String? baseUrl,
+    http.Client? httpClient,
+  })  : _baseUrl = baseUrl ?? defaultApiBaseUrl(),
+        _httpClient = httpClient ?? http.Client();
+
+  final String _baseUrl;
+  final http.Client _httpClient;
+
+  @override
+  Future<Itinerary> generateItinerary(GenerateItineraryRequest request) async {
+    final uri = Uri.parse('$_baseUrl/api/itineraries/generate');
+    final response = await _httpClient.post(
+      uri,
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode(request.toJson()),
+    );
+
+    if (response.statusCode != 200) {
+      throw ApiClientException(_extractErrorMessage(response));
+    }
+
+    final decoded =
+        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    return Itinerary.fromJson(decoded);
+  }
+
+  String _extractErrorMessage(http.Response response) {
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is Map<String, dynamic> && decoded['message'] is String) {
+        return decoded['message'] as String;
+      }
+    } catch (_) {
+      // Fall back to HTTP status when error body is not JSON.
+    }
+    return 'Server returned HTTP ${response.statusCode}';
+  }
+}

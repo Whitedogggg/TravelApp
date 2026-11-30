@@ -78,8 +78,8 @@ async fn fetch_destination_places(
     })?;
 
     let rows = sqlx::query(
-        "SELECT place_id, name, place_type, budget_tier, est_cost, avg_duration_mins, \
-         ST_Y(coords::geometry) AS lat, ST_X(coords::geometry) AS lng, tags \
+        "SELECT place_id, name, place_type, budget_tier, est_cost, price_min, price_max, \
+         avg_duration_mins, ST_Y(coords::geometry) AS lat, ST_X(coords::geometry) AS lng, tags \
          FROM places WHERE destination_id = $1 ORDER BY place_id ASC",
     )
     .bind(destination_id)
@@ -91,6 +91,14 @@ async fn fetch_destination_places(
     for row in rows {
         let place_type_raw: String = row.get("place_type");
         let budget_tier_raw: String = row.get("budget_tier");
+        let est_cost: i64 = row.get("est_cost");
+        let raw_price_min: i64 = row.get("price_min");
+        let raw_price_max: i64 = row.get("price_max");
+        let (price_min, price_max) = if raw_price_max == 0 && est_cost > 0 {
+            (est_cost, est_cost)
+        } else {
+            (raw_price_min, raw_price_max)
+        };
 
         let place_type = PlaceType::parse(&place_type_raw).ok_or_else(|| {
             ApiError::Internal(format!("Invalid place_type in DB: {place_type_raw}"))
@@ -104,7 +112,9 @@ async fn fetch_destination_places(
             name: row.get("name"),
             place_type,
             budget_tier,
-            est_cost: row.get("est_cost"),
+            est_cost,
+            price_min,
+            price_max,
             avg_duration_mins: row.get("avg_duration_mins"),
             lat: row.get("lat"),
             lng: row.get("lng"),

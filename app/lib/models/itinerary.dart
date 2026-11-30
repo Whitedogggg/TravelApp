@@ -46,6 +46,48 @@ enum PlaceType {
       _parseWireEnum(PlaceType.values, (t) => t.wireValue, raw, 'PlaceType');
 }
 
+enum MovementMode {
+  none('none'),
+  walking('walking'),
+  motorbike('motorbike'),
+  privateCar('private_car');
+
+  const MovementMode(this.wireValue);
+  final String wireValue;
+
+  static MovementMode fromWire(String raw) => _parseWireEnum(
+        MovementMode.values,
+        (m) => m.wireValue,
+        raw,
+        'MovementMode',
+      );
+}
+
+class CostBreakdown {
+  const CostBreakdown({
+    required this.food,
+    required this.tickets,
+    required this.movement,
+    required this.lodging,
+  });
+
+  final int food;
+  final int tickets;
+  final int movement;
+  final int lodging;
+
+  int get total => food + tickets + movement + lodging;
+
+  factory CostBreakdown.fromJson(Map<String, dynamic> json) {
+    return CostBreakdown(
+      food: (json['food'] as num?)?.toInt() ?? 0,
+      tickets: (json['tickets'] as num?)?.toInt() ?? 0,
+      movement: (json['movement'] as num?)?.toInt() ?? 0,
+      lodging: (json['lodging'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 class GenerateItineraryRequest {
   const GenerateItineraryRequest({
     required this.destinationId,
@@ -79,6 +121,10 @@ class ItineraryItem {
     required this.lng,
     required this.avgDurationMins,
     required this.estCost,
+    required this.priceMin,
+    required this.priceMax,
+    required this.movementEstCost,
+    required this.movementMode,
   });
 
   final int order;
@@ -91,8 +137,14 @@ class ItineraryItem {
   final double lng;
   final int avgDurationMins;
   final int estCost;
+  final int priceMin;
+  final int priceMax;
+  final int movementEstCost;
+  final MovementMode movementMode;
 
   factory ItineraryItem.fromJson(Map<String, dynamic> json) {
+    final estCost = (json['est_cost'] as num).toInt();
+    final rawMovement = json['movement_mode'] as String?;
     return ItineraryItem(
       order: (json['order'] as num).toInt(),
       timeSlot: json['time_slot'] as String,
@@ -103,7 +155,12 @@ class ItineraryItem {
       lat: (json['lat'] as num).toDouble(),
       lng: (json['lng'] as num).toDouble(),
       avgDurationMins: (json['avg_duration_mins'] as num).toInt(),
-      estCost: (json['est_cost'] as num).toInt(),
+      estCost: estCost,
+      priceMin: (json['price_min'] as num?)?.toInt() ?? estCost,
+      priceMax: (json['price_max'] as num?)?.toInt() ?? estCost,
+      movementEstCost: (json['movement_est_cost'] as num?)?.toInt() ?? 0,
+      movementMode:
+          rawMovement != null ? MovementMode.fromWire(rawMovement) : MovementMode.none,
     );
   }
 }
@@ -112,11 +169,13 @@ class ItineraryDay {
   const ItineraryDay({
     required this.dayNumber,
     required this.dayEstCost,
+    required this.costBreakdown,
     required this.items,
   });
 
   final int dayNumber;
   final int dayEstCost;
+  final CostBreakdown costBreakdown;
   final List<ItineraryItem> items;
 
   factory ItineraryDay.fromJson(Map<String, dynamic> json) {
@@ -124,6 +183,9 @@ class ItineraryDay {
     return ItineraryDay(
       dayNumber: (json['day_number'] as num).toInt(),
       dayEstCost: (json['day_est_cost'] as num).toInt(),
+      costBreakdown: CostBreakdown.fromJson(
+        (json['cost_breakdown'] as Map<String, dynamic>?) ?? const {},
+      ),
       items: rawItems
           .map((item) => ItineraryItem.fromJson(item as Map<String, dynamic>))
           .toList(),
@@ -140,7 +202,9 @@ class Itinerary {
     required this.preferences,
     required this.currency,
     required this.totalEstCost,
+    required this.costBreakdown,
     required this.estCostIsEstimate,
+    required this.costLabel,
     required this.days,
   });
 
@@ -151,7 +215,9 @@ class Itinerary {
   final List<String> preferences;
   final String currency;
   final int totalEstCost;
+  final CostBreakdown costBreakdown;
   final bool estCostIsEstimate;
+  final String costLabel;
   final List<ItineraryDay> days;
 
   factory Itinerary.fromJson(Map<String, dynamic> json) {
@@ -165,7 +231,12 @@ class Itinerary {
       preferences: rawPrefs.map((pref) => pref as String).toList(),
       currency: json['currency'] as String,
       totalEstCost: (json['total_est_cost'] as num).toInt(),
+      costBreakdown: CostBreakdown.fromJson(
+        (json['cost_breakdown'] as Map<String, dynamic>?) ?? const {},
+      ),
       estCostIsEstimate: json['est_cost_is_estimate'] as bool? ?? true,
+      costLabel: json['cost_label'] as String? ??
+          'Chi phí ước tính tham khảo, không phải giá cam kết.',
       days: rawDays
           .map((day) => ItineraryDay.fromJson(day as Map<String, dynamic>))
           .toList(),
@@ -185,4 +256,14 @@ String formatCurrency(int amount, String currency) {
   }
   final prefix = amount < 0 ? '-' : '';
   return '$prefix$buffer $currency';
+}
+
+String formatPriceRange(int minPrice, int maxPrice, String currency) {
+  if (minPrice == 0 && maxPrice == 0) {
+    return 'Miễn phí';
+  }
+  if (minPrice == maxPrice) {
+    return formatCurrency(minPrice, currency);
+  }
+  return '${formatCurrency(minPrice, currency)} – ${formatCurrency(maxPrice, currency)}';
 }

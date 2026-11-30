@@ -25,34 +25,48 @@ class FakeItineraryApiClient implements ItineraryApiClient {
 }
 
 void main() {
-  test('GenerateItineraryRequest and Itinerary match Rust serde JSON contract', () {
+  test('GenerateItineraryRequest and Itinerary match Rust serde JSON contract with cost breakdown', () {
     const request = GenerateItineraryRequest(
       destinationId: 'da-lat',
       days: 2,
       budgetMode: BudgetMode.saving,
-      preferences: ['good_food', 'nice_views'],
+      preferences: ['good_food', 'lodging_quality'],
     );
 
     expect(request.toJson(), {
       'destination_id': 'da-lat',
       'days': 2,
       'budget_mode': 'saving',
-      'preferences': ['good_food', 'nice_views'],
+      'preferences': ['good_food', 'lodging_quality'],
     });
 
     final parsed = Itinerary.fromJson({
       'destination_id': 'da-lat',
       'destination_name': 'Đà Lạt',
-      'days_count': 2,
+      'days_count': 1,
       'budget_mode': 'saving',
-      'preferences': ['good_food'],
+      'preferences': ['good_food', 'lodging_quality'],
       'currency': 'VND',
-      'total_est_cost': 410000,
+      'total_est_cost': 42000,
+      'cost_breakdown': {
+        'food': 30000,
+        'tickets': 0,
+        'movement': 12000,
+        'lodging': 0,
+      },
       'est_cost_is_estimate': true,
+      'cost_label':
+          'Chi phí ước tính tham khảo (dữ liệu Place trong DB + ước lượng di chuyển theo khoảng cách), không phải giá cam kết.',
       'days': [
         {
           'day_number': 1,
-          'day_est_cost': 410000,
+          'day_est_cost': 42000,
+          'cost_breakdown': {
+            'food': 30000,
+            'tickets': 0,
+            'movement': 12000,
+            'lodging': 0,
+          },
           'items': [
             {
               'order': 1,
@@ -65,6 +79,10 @@ void main() {
               'lng': 108.4419,
               'avg_duration_mins': 60,
               'est_cost': 0,
+              'price_min': 0,
+              'price_max': 0,
+              'movement_est_cost': 0,
+              'movement_mode': 'none',
             },
             {
               'order': 2,
@@ -72,11 +90,15 @@ void main() {
               'place_id': 'dl-banh-mi-xiu-mai-bh',
               'name': 'Bánh Mì Xíu Mại Bé Linh',
               'place_type': 'eating',
-              'budget_tier': 'saving',
+              'budget_tier': 'moderate',
               'lat': 11.9389,
               'lng': 108.4352,
               'avg_duration_mins': 35,
               'est_cost': 30000,
+              'price_min': 25000,
+              'price_max': 40000,
+              'movement_est_cost': 12000,
+              'movement_mode': 'motorbike',
             },
           ],
         },
@@ -85,12 +107,19 @@ void main() {
 
     expect(parsed.destinationName, 'Đà Lạt');
     expect(parsed.budgetMode, BudgetMode.saving);
-    expect(parsed.totalEstCost, 410000);
-    expect(parsed.days.single.items.last.placeId, 'dl-banh-mi-xiu-mai-bh');
-    expect(parsed.days.single.items.last.budgetTier, BudgetTier.saving);
+    expect(parsed.totalEstCost, 42000);
+    expect(parsed.costBreakdown.food, 30000);
+    expect(parsed.costBreakdown.movement, 12000);
+    expect(parsed.costLabel, contains('không phải giá cam kết'));
+    expect(parsed.days.single.items.last.budgetTier, BudgetTier.moderate);
+    expect(parsed.days.single.items.last.priceMin, 25000);
+    expect(parsed.days.single.items.last.priceMax, 40000);
+    expect(parsed.days.single.items.last.movementEstCost, 12000);
+    expect(parsed.days.single.items.last.movementMode, MovementMode.motorbike);
   });
 
-  testWidgets('Traveler submits Destination, days, BudgetMode, preferences and views day-by-day Itinerary',
+  testWidgets(
+      'Traveler controls BudgetMode and separate preferences, and sees breakdown, BudgetTier, and estimate disclaimer',
       (WidgetTester tester) async {
     final fakeClient = FakeItineraryApiClient(
       response: const Itinerary(
@@ -98,14 +127,28 @@ void main() {
         destinationName: 'Đà Lạt',
         daysCount: 2,
         budgetMode: BudgetMode.comfort,
-        preferences: ['nice_views'],
+        preferences: ['nice_views', 'lodging_quality'],
         currency: 'VND',
-        totalEstCost: 1970000,
+        totalEstCost: 1920000,
+        costBreakdown: CostBreakdown(
+          food: 0,
+          tickets: 190000,
+          movement: 80000,
+          lodging: 1650000,
+        ),
         estCostIsEstimate: true,
+        costLabel:
+            'Chi phí ước tính tham khảo (dữ liệu Place trong DB + ước lượng di chuyển theo khoảng cách), không phải giá cam kết.',
         days: [
           ItineraryDay(
             dayNumber: 1,
-            dayEstCost: 1745000,
+            dayEstCost: 1795000,
+            costBreakdown: CostBreakdown(
+              food: 0,
+              tickets: 100000,
+              movement: 45000,
+              lodging: 1650000,
+            ),
             items: [
               ItineraryItem(
                 order: 1,
@@ -118,6 +161,10 @@ void main() {
                 lng: 108.4489,
                 avgDurationMins: 90,
                 estCost: 100000,
+                priceMin: 100000,
+                priceMax: 120000,
+                movementEstCost: 0,
+                movementMode: MovementMode.none,
               ),
               ItineraryItem(
                 order: 2,
@@ -129,13 +176,23 @@ void main() {
                 lat: 11.8942,
                 lng: 108.4215,
                 avgDurationMins: 540,
-                estCost: 1645000,
+                estCost: 1650000,
+                priceMin: 1400000,
+                priceMax: 2200000,
+                movementEstCost: 45000,
+                movementMode: MovementMode.privateCar,
               ),
             ],
           ),
           ItineraryDay(
             dayNumber: 2,
-            dayEstCost: 225000,
+            dayEstCost: 125000,
+            costBreakdown: CostBreakdown(
+              food: 0,
+              tickets: 90000,
+              movement: 35000,
+              lodging: 0,
+            ),
             items: [
               ItineraryItem(
                 order: 1,
@@ -148,6 +205,10 @@ void main() {
                 lng: 108.5608,
                 avgDurationMins: 110,
                 estCost: 90000,
+                priceMin: 70000,
+                priceMax: 120000,
+                movementEstCost: 35000,
+                movementMode: MovementMode.privateCar,
               ),
             ],
           ),
@@ -159,18 +220,30 @@ void main() {
 
     await tester.tap(find.text('Thoải mái (comfort)'));
     await tester.tap(find.text('Cảnh đẹp'));
+    await tester.ensureVisible(find.text('Lưu trú chất lượng'));
+    await tester.tap(find.text('Lưu trú chất lượng'));
+    await tester.ensureVisible(find.text('Tạo Itinerary'));
     await tester.tap(find.text('Tạo Itinerary'));
     await tester.pumpAndSettle();
 
     expect(fakeClient.lastRequest?.destinationId, 'da-lat');
     expect(fakeClient.lastRequest?.budgetMode, BudgetMode.comfort);
-    expect(fakeClient.lastRequest?.preferences, contains('nice_views'));
+    expect(
+      fakeClient.lastRequest?.preferences,
+      containsAll(['nice_views', 'lodging_quality']),
+    );
 
     expect(find.text('Ngày 1'), findsOneWidget);
     expect(find.text('Ngày 2'), findsOneWidget);
     expect(find.text('Vườn Hoa Thành Phố Đà Lạt'), findsOneWidget);
     expect(find.text('Đồi Chè Cầu Đất'), findsOneWidget);
-    expect(find.textContaining('1.970.000 VND'), findsOneWidget);
+    expect(find.textContaining('1.920.000 VND'), findsOneWidget);
+    expect(find.textContaining('190.000 VND'), findsOneWidget);
+    expect(find.textContaining('80.000 VND'), findsOneWidget);
+    expect(find.textContaining('1.650.000 VND'), findsWidgets);
+    expect(find.textContaining('Mức giá Place: moderate'), findsWidgets);
+    expect(find.textContaining('Mức giá Place: comfort'), findsOneWidget);
+    expect(find.textContaining('không phải giá cam kết'), findsOneWidget);
   });
 
   testWidgets('Displays error message when generating Itinerary fails',
@@ -180,6 +253,7 @@ void main() {
     );
 
     await tester.pumpWidget(TravelApp(apiClient: fakeClient));
+    await tester.ensureVisible(find.text('Tạo Itinerary'));
     await tester.tap(find.text('Tạo Itinerary'));
     await tester.pumpAndSettle();
 
@@ -203,11 +277,25 @@ void main() {
             'preferences': <String>[],
             'currency': 'VND',
             'total_est_cost': 30000,
+            'cost_breakdown': {
+              'food': 30000,
+              'tickets': 0,
+              'movement': 0,
+              'lodging': 0,
+            },
             'est_cost_is_estimate': true,
+            'cost_label':
+                'Chi phí ước tính tham khảo (dữ liệu Place trong DB + ước lượng di chuyển theo khoảng cách), không phải giá cam kết.',
             'days': [
               {
                 'day_number': 1,
                 'day_est_cost': 30000,
+                'cost_breakdown': {
+                  'food': 30000,
+                  'tickets': 0,
+                  'movement': 0,
+                  'lodging': 0,
+                },
                 'items': [
                   {
                     'order': 1,
@@ -220,6 +308,10 @@ void main() {
                     'lng': 108.4352,
                     'avg_duration_mins': 35,
                     'est_cost': 30000,
+                    'price_min': 25000,
+                    'price_max': 40000,
+                    'movement_est_cost': 0,
+                    'movement_mode': 'none',
                   },
                 ],
               },

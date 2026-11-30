@@ -21,6 +21,8 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
     'nice_views': 'Cảnh đẹp',
     'rest': 'Nghỉ ngơi',
     'less_travel': 'Ít di chuyển',
+    'lodging_quality': 'Lưu trú chất lượng',
+    'total_comfort': 'Thoải mái tổng thể',
   };
 
   String _selectedDestinationId = 'da-lat';
@@ -69,24 +71,31 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('TravelApp')),
-      body: ListView(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
-        children: [
-          _buildInputCard(context),
-          const SizedBox(height: 16),
-          if (_isLoading) ...[
-            const LinearProgressIndicator(),
-            const SizedBox(height: 8),
-            const Text('Đang tạo Itinerary từ dữ liệu Place đã kiểm chứng...'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildInputCard(context),
+            const SizedBox(height: 16),
+            if (_isLoading) ...[
+              const LinearProgressIndicator(),
+              const SizedBox(height: 8),
+              const Text('Đang tạo Itinerary từ dữ liệu Place đã kiểm chứng...'),
+            ],
+            if (_errorMessage != null) _buildErrorBanner(context, _errorMessage!),
+            if (_itinerary != null) _buildItineraryView(context, _itinerary!),
           ],
-          if (_errorMessage != null) _buildErrorBanner(context, _errorMessage!),
-          if (_itinerary != null) _buildItineraryView(context, _itinerary!),
-        ],
+        ),
       ),
     );
   }
 
   Widget _buildInputCard(BuildContext context) {
+    final modeHelper = _selectedBudgetMode == BudgetMode.saving
+        ? 'Ưu tiên quán bình dân, vé rẻ/miễn phí, lưu trú saving/moderate và di chuyển gọn.'
+        : 'Ưu tiên tiện nghi, nghỉ ngơi, chất lượng trải nghiệm và di chuyển xe riêng/taxi.';
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -141,29 +150,33 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
               ],
             ),
             const SizedBox(height: 12),
-            const Text('BudgetMode:'),
+            const Text('Trục ngân sách (BudgetMode):'),
             const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              children: [
-                ChoiceChip(
-                  label: const Text('Tiết kiệm (saving)'),
-                  selected: _selectedBudgetMode == BudgetMode.saving,
-                  onSelected: (_) {
-                    setState(() => _selectedBudgetMode = BudgetMode.saving);
-                  },
+            SegmentedButton<BudgetMode>(
+              segments: const [
+                ButtonSegment<BudgetMode>(
+                  value: BudgetMode.saving,
+                  label: Text('Tiết kiệm (saving)'),
                 ),
-                ChoiceChip(
-                  label: const Text('Thoải mái (comfort)'),
-                  selected: _selectedBudgetMode == BudgetMode.comfort,
-                  onSelected: (_) {
-                    setState(() => _selectedBudgetMode = BudgetMode.comfort);
-                  },
+                ButtonSegment<BudgetMode>(
+                  value: BudgetMode.comfort,
+                  label: Text('Thoải mái (comfort)'),
                 ),
               ],
+              selected: {_selectedBudgetMode},
+              onSelectionChanged: (selection) {
+                if (selection.isNotEmpty) {
+                  setState(() => _selectedBudgetMode = selection.first);
+                }
+              },
+            ),
+            const SizedBox(height: 6),
+            Text(
+              modeHelper,
+              style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 12),
-            const Text('Sở thích (preferences):'),
+            const Text('Sở thích tách biệt (preferences):'),
             const SizedBox(height: 6),
             Wrap(
               spacing: 8,
@@ -212,6 +225,32 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
     );
   }
 
+  Widget _buildBreakdownChips(
+    BuildContext context,
+    CostBreakdown breakdown,
+    String currency,
+  ) {
+    final entries = [
+      ('Ăn uống', breakdown.food),
+      ('Vé', breakdown.tickets),
+      ('Di chuyển', breakdown.movement),
+      ('Lưu trú', breakdown.lodging),
+    ];
+
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      children: entries
+          .map(
+            (entry) => Chip(
+              visualDensity: VisualDensity.compact,
+              label: Text('${entry.$1}: ${formatCurrency(entry.$2, currency)}'),
+            ),
+          )
+          .toList(),
+    );
+  }
+
   Widget _buildItineraryView(BuildContext context, Itinerary itinerary) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -230,14 +269,27 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                 Text(
                   'BudgetMode: ${itinerary.budgetMode.wireValue} • '
                   'Tổng dự kiến: ${formatCurrency(itinerary.totalEstCost, itinerary.currency)}',
-                  style: Theme.of(context).textTheme.bodyMedium,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  itinerary.budgetMode == BudgetMode.saving
+                      ? 'Chế độ tiết kiệm: ưu tiên ăn/ở/vé hợp lý và di chuyển gọn.'
+                      : 'Chế độ thoải mái: ưu tiên nghỉ ngơi, tiện nghi và di chuyển xe riêng/taxi.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 8),
+                _buildBreakdownChips(
+                  context,
+                  itinerary.costBreakdown,
+                  itinerary.currency,
                 ),
                 if (itinerary.estCostIsEstimate)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 4),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
                     child: Text(
-                      'Lưu ý: chi phí là ước tính tham khảo từ dữ liệu Place trong DB.',
-                      style: TextStyle(fontSize: 12),
+                      itinerary.costLabel,
+                      style: const TextStyle(fontSize: 12),
                     ),
                   ),
               ],
@@ -266,11 +318,13 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 Text(
-                  formatCurrency(day.dayEstCost, currency),
+                  'Ước tính: ${formatCurrency(day.dayEstCost, currency)}',
                   style: Theme.of(context).textTheme.labelLarge,
                 ),
               ],
             ),
+            const SizedBox(height: 6),
+            _buildBreakdownChips(context, day.costBreakdown, currency),
             const Divider(),
             for (final item in day.items)
               ListTile(
@@ -279,9 +333,11 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                 title: Text(item.name),
                 subtitle: Text(
                   '${item.timeSlot} • ${item.placeType.wireValue} • '
-                  'tier: ${item.budgetTier.wireValue} • '
+                  'Mức giá Place: ${item.budgetTier.wireValue}\n'
+                  'Khoảng giá: ${formatPriceRange(item.priceMin, item.priceMax, currency)} • '
                   '${item.avgDurationMins} phút\n'
-                  '(${item.lat.toStringAsFixed(4)}, ${item.lng.toStringAsFixed(4)})',
+                  '(${item.lat.toStringAsFixed(4)}, ${item.lng.toStringAsFixed(4)})'
+                  '${item.movementEstCost > 0 ? '\nDi chuyển (${item.movementMode.wireValue}): +${formatCurrency(item.movementEstCost, currency)}' : ''}',
                 ),
                 trailing: Text(formatCurrency(item.estCost, currency)),
               ),

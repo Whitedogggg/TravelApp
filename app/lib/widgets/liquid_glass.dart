@@ -170,6 +170,39 @@ class GlassSurface extends StatelessWidget {
   }
 }
 
+/// Tinted Glassmorphism banner surface for status/scope/error callouts.
+class TintedGlassBanner extends StatelessWidget {
+  const TintedGlassBanner({
+    super.key,
+    required this.backgroundColor,
+    required this.child,
+    this.outerPadding = EdgeInsets.zero,
+  });
+
+  final Color backgroundColor;
+  final Widget child;
+  final EdgeInsetsGeometry outerPadding;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: outerPadding,
+      child: GlassSurface(
+        padding: const EdgeInsets.all(12),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: backgroundColor,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
 /// Hybrid Liquid Glass capsule with multi-stop specular rim highlight, directional sheen,
 /// RepaintBoundary isolation, and reduced-motion-safe press scale response.
 class LiquidGlassCapsule extends StatefulWidget {

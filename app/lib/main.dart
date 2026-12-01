@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:travelapp/screens/travel_shell.dart';
+import 'package:travelapp/services/favorite_places_store.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
 import 'package:travelapp/services/itinerary_snapshot_store.dart';
 import 'package:travelapp/services/review_video_controller.dart';
@@ -17,6 +18,7 @@ class TravelApp extends StatelessWidget {
     this.destinationsApiClient,
     this.videoControllerFactory,
     this.snapshotStore,
+    this.favoritePlacesStore,
   });
 
   final ItineraryApiClient? apiClient;
@@ -24,6 +26,7 @@ class TravelApp extends StatelessWidget {
   final DestinationsApiClient? destinationsApiClient;
   final ReviewVideoControllerFactory? videoControllerFactory;
   final ItinerarySnapshotStore? snapshotStore;
+  final FavoritePlacesStore? favoritePlacesStore;
 
   @override
   Widget build(BuildContext context) {
@@ -38,6 +41,7 @@ class TravelApp extends StatelessWidget {
         destinationsApiClient: destinationsApiClient,
         videoControllerFactory: videoControllerFactory,
         snapshotStore: snapshotStore,
+        favoritePlacesStore: favoritePlacesStore,
       ),
     );
   }

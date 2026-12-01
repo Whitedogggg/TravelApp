@@ -3,12 +3,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:travelapp/models/destination.dart';
 import 'package:travelapp/models/itinerary.dart';
 import 'package:travelapp/screens/saved_itineraries_screen.dart';
+import 'package:travelapp/services/favorite_places_store.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
 import 'package:travelapp/services/itinerary_snapshot_store.dart';
 import 'package:travelapp/services/review_video_controller.dart';
 import 'package:travelapp/widgets/itinerary_route_map.dart';
+import 'package:travelapp/widgets/liquid_glass.dart';
+import 'package:travelapp/widgets/lottie_state_view.dart';
 import 'package:travelapp/widgets/review_video_feed.dart';
 import 'package:travelapp/widgets/source_link_helper.dart';
+import 'package:travelapp/widgets/staggered_entrance.dart';
 
 class ItineraryPlannerScreen extends StatefulWidget {
   const ItineraryPlannerScreen({
@@ -18,6 +22,8 @@ class ItineraryPlannerScreen extends StatefulWidget {
     this.destinationsApiClient,
     this.videoControllerFactory,
     this.snapshotStore,
+    this.favoritePlacesStore,
+    this.favoritePlaceIds,
     this.showSavedActionInAppBar = true,
     this.embeddedInShell = false,
     this.externalSnapshot,
@@ -26,6 +32,7 @@ class ItineraryPlannerScreen extends StatefulWidget {
     this.onDestinationChanged,
     this.onDestinationsLoaded,
     this.onSnapshotsChanged,
+    this.onFavoritesChanged,
   });
 
   static const List<DestinationSummary> defaultDestinations = [
@@ -108,6 +115,8 @@ class ItineraryPlannerScreen extends StatefulWidget {
   final DestinationsApiClient? destinationsApiClient;
   final ReviewVideoControllerFactory? videoControllerFactory;
   final ItinerarySnapshotStore? snapshotStore;
+  final FavoritePlacesStore? favoritePlacesStore;
+  final Set<String>? favoritePlaceIds;
   final bool showSavedActionInAppBar;
   final bool embeddedInShell;
   final SavedItinerarySnapshot? externalSnapshot;
@@ -116,6 +125,7 @@ class ItineraryPlannerScreen extends StatefulWidget {
   final ValueChanged<String>? onDestinationChanged;
   final ValueChanged<List<DestinationSummary>>? onDestinationsLoaded;
   final VoidCallback? onSnapshotsChanged;
+  final VoidCallback? onFavoritesChanged;
 
   @override
   State<ItineraryPlannerScreen> createState() => _ItineraryPlannerScreenState();
@@ -251,21 +261,33 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
   final Set<BudgetTier> _selectedBudgetTiers = {};
 
   bool _isLoading = false;
+  bool _justSavedOffline = false;
   String? _errorMessage;
   Itinerary? _itinerary;
   SavedItinerarySnapshot? _reopenedSnapshot;
+  int _itineraryRevision = 0;
   int _savedCount = 0;
+  Set<String> _localFavoritePlaceIds = const {};
   ItinerarySnapshotStore? _fallbackSnapshotStore;
+  FavoritePlacesStore? _fallbackFavoritePlacesStore;
 
   ItinerarySnapshotStore get _snapshotStore =>
       widget.snapshotStore ??
       (_fallbackSnapshotStore ??= SharedPreferencesItinerarySnapshotStore());
+
+  FavoritePlacesStore get _favoriteStore =>
+      widget.favoritePlacesStore ??
+      (_fallbackFavoritePlacesStore ??= SharedPreferencesFavoritePlacesStore());
+
+  Set<String> get _effectiveFavoriteIds =>
+      widget.favoritePlaceIds ?? _localFavoritePlaceIds;
 
   @override
   void initState() {
     super.initState();
     _loadDestinations();
     _refreshSavedCount();
+    _refreshFavorites();
   }
 
   @override
@@ -277,6 +299,8 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
       setState(() {
         _itinerary = incomingSnapshot.itinerary;
         _reopenedSnapshot = incomingSnapshot;
+        _itineraryRevision += 1;
+        _justSavedOffline = false;
         _selectedDestinationId = incomingSnapshot.itinerary.destinationId;
         _errorMessage = null;
       });
@@ -293,17 +317,77 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
   }
 
   Future<void> _refreshSavedCount() async {
+    var snapshotCount = 0;
+    var favoriteCount = 0;
     try {
-      final snapshots = await _snapshotStore.listSnapshots();
-      if (!mounted) return;
-      setState(() {
-        _savedCount = snapshots.length;
-      });
+      snapshotCount = (await _snapshotStore.listSnapshots()).length;
     } on MissingPluginException {
-      // Widget tests without SharedPreferences mock or custom store keep count 0.
+      // Widget tests without SharedPreferences mock keep count 0.
     } catch (_) {
       // Non-fatal: planner remains usable even if local count cannot be preloaded.
     }
+    try {
+      favoriteCount = (await _favoriteStore.listFavorites()).length;
+    } on MissingPluginException {
+      // Widget tests without SharedPreferences mock keep count 0.
+    } catch (_) {
+      // Non-fatal: planner remains usable even if local count cannot be preloaded.
+    }
+    if (!mounted) return;
+    setState(() {
+      _savedCount = snapshotCount + favoriteCount;
+    });
+  }
+
+  Future<void> _refreshFavorites() async {
+    if (widget.favoritePlaceIds != null) return;
+    try {
+      final favorites = await _favoriteStore.listFavorites();
+      if (!mounted) return;
+      setState(() {
+        _localFavoritePlaceIds =
+            Set.unmodifiable(favorites.map((item) => item.placeId));
+      });
+    } on MissingPluginException {
+      // Widget tests without SharedPreferences mock keep empty favorites.
+    } catch (_) {
+      // Non-fatal: planner remains usable if local favorites cannot preload.
+    }
+  }
+
+  Future<void> _toggleFavoritePlace(
+    Itinerary itinerary,
+    ItineraryItem item,
+  ) async {
+    final saved = await _favoriteStore.toggleFavorite(
+      FavoritePlace.fromItineraryItem(
+        item,
+        destinationName: itinerary.destinationName,
+        currency: itinerary.currency,
+      ),
+    );
+    if (!mounted) return;
+    if (widget.favoritePlaceIds == null) {
+      final next = _localFavoritePlaceIds.toSet();
+      if (saved) {
+        next.add(item.placeId);
+      } else {
+        next.remove(item.placeId);
+      }
+      setState(() {
+        _localFavoritePlaceIds = Set.unmodifiable(next);
+      });
+    }
+    widget.onFavoritesChanged?.call();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          saved
+              ? 'Đã lưu ${item.name} vào Place yêu thích (offline).'
+              : 'Đã bỏ ${item.name} khỏi Place yêu thích.',
+        ),
+      ),
+    );
   }
 
   Future<void> _saveCurrentItineraryOffline() async {
@@ -313,6 +397,9 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
     await _refreshSavedCount();
     widget.onSnapshotsChanged?.call();
     if (!mounted) return;
+    setState(() {
+      _justSavedOffline = true;
+    });
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text('Đã lưu snapshot Itinerary offline trên thiết bị.'),
@@ -323,15 +410,25 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
   Future<void> _openSavedItineraries() async {
     final selected = await Navigator.of(context).push<SavedItinerarySnapshot>(
       MaterialPageRoute<SavedItinerarySnapshot>(
-        builder: (_) => SavedItinerariesScreen(snapshotStore: _snapshotStore),
+        builder: (_) => SavedItinerariesScreen(
+          snapshotStore: _snapshotStore,
+          favoritePlacesStore: _favoriteStore,
+          onFavoritesChanged: () {
+            _refreshFavorites();
+            widget.onFavoritesChanged?.call();
+          },
+        ),
       ),
     );
     await _refreshSavedCount();
+    await _refreshFavorites();
     widget.onSnapshotsChanged?.call();
     if (!mounted || selected == null) return;
     setState(() {
       _itinerary = selected.itinerary;
       _reopenedSnapshot = selected;
+      _itineraryRevision += 1;
+      _justSavedOffline = false;
       _errorMessage = null;
     });
     widget.onItineraryChanged?.call(selected.itinerary);
@@ -340,6 +437,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
   Future<void> _submit() async {
     setState(() {
       _isLoading = true;
+      _justSavedOffline = false;
       _errorMessage = null;
     });
 
@@ -359,6 +457,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
       setState(() {
         _itinerary = result;
         _reopenedSnapshot = null;
+        _itineraryRevision += 1;
       });
       widget.onItineraryChanged?.call(result);
     } catch (err) {
@@ -408,15 +507,32 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
             _buildInputCard(context),
             const SizedBox(height: 16),
             if (_isLoading) ...[
-              const LinearProgressIndicator(),
-              const SizedBox(height: 8),
-              const Text(
-                'Đang lập Itinerary từ dữ liệu Place và Review đã lập chỉ mục...',
+              GlassSurface(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const LottieStateView(
+                      state: LottieVisualState.loading,
+                      size: 80,
+                      title:
+                          'Đang lập Itinerary từ dữ liệu Place và Review đã lập chỉ mục...',
+                      subtitle:
+                          'Chỉ dùng Place và ReviewChunk đã làm sạch trong cơ sở dữ liệu.',
+                    ),
+                    const SizedBox(height: 12),
+                    const LinearProgressIndicator(),
+                  ],
+                ),
               ),
               const SizedBox(height: 12),
               _buildLoadingSkeleton(context),
             ],
             if (_errorMessage != null) _buildErrorBanner(context, _errorMessage!),
+            if (!_isLoading && _itinerary == null && _errorMessage == null)
+              StaggeredEntrance(
+                index: 1,
+                child: _buildEmptyStateCard(context),
+              ),
             if (_itinerary != null) _buildItineraryView(context, _itinerary!),
           ],
         ),
@@ -429,12 +545,10 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
         ? 'Ưu tiên quán bình dân, vé rẻ/miễn phí, lưu trú saving/moderate và di chuyển gọn.'
         : 'Ưu tiên tiện nghi, nghỉ ngơi, chất lượng trải nghiệm và di chuyển xe riêng/taxi.';
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+    return GlassSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
             Text(
               'Lập Itinerary tự túc',
               style: Theme.of(context).textTheme.titleMedium,
@@ -650,6 +764,36 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
             ),
           ],
         ),
+    );
+  }
+
+  Widget _buildEmptyStateCard(BuildContext context) {
+    return GlassSurface(
+      child: const LottieStateView(
+        state: LottieVisualState.empty,
+        size: 88,
+        title: 'Sẵn sàng lập Itinerary tự túc',
+        subtitle:
+            'Chọn Destination, số ngày và BudgetMode rồi nhấn Tạo Itinerary từ dữ liệu Place và Review đã lập chỉ mục.',
+      ),
+    );
+  }
+
+  Widget _buildSavedOfflineConfirmation(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: GlassSurface(
+        child: LottieStateView(
+          state: LottieVisualState.savedOffline,
+          size: 76,
+          title: 'Lưu offline thành công',
+          subtitle:
+              'Mở lại bất cứ lúc nào trong tab Đã lưu mà không cần mạng hay gọi AI.',
+          action: TextButton(
+            onPressed: () => setState(() => _justSavedOffline = false),
+            child: const Text('Đóng'),
+          ),
+        ),
       ),
     );
   }
@@ -675,9 +819,9 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (var i = 0; i < 2; i++)
-          Card(
-            margin: const EdgeInsets.only(bottom: 12),
-            child: Padding(
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: GlassSurface(
               padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -696,14 +840,12 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
   }
 
   Widget _buildErrorBanner(BuildContext context, String message) {
-    return Card(
-      color: Theme.of(context).colorScheme.errorContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Text(
-          message,
-          style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer),
-        ),
+    final theme = Theme.of(context);
+    return TintedGlassBanner(
+      backgroundColor: theme.colorScheme.errorContainer.withValues(alpha: 0.85),
+      child: Text(
+        message,
+        style: TextStyle(color: theme.colorScheme.onErrorContainer),
       ),
     );
   }
@@ -739,42 +881,40 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
     SavedItinerarySnapshot snapshot,
   ) {
     final theme = Theme.of(context);
-    return Card(
-      color: theme.colorScheme.secondaryContainer,
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(
-              Icons.offline_pin_outlined,
-              color: theme.colorScheme.onSecondaryContainer,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Đang xem snapshot offline (lưu lúc ${formatSnapshotTimestamp(snapshot.savedAt)})',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: theme.colorScheme.onSecondaryContainer,
-                    ),
+    return TintedGlassBanner(
+      outerPadding: const EdgeInsets.only(bottom: 12),
+      backgroundColor:
+          theme.colorScheme.secondaryContainer.withValues(alpha: 0.72),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            Icons.offline_pin_outlined,
+            color: theme.colorScheme.onSecondaryContainer,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Đang xem snapshot offline (lưu lúc ${formatSnapshotTimestamp(snapshot.savedAt)})',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: theme.colorScheme.onSecondaryContainer,
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Itinerary đã lưu mở trực tiếp không gọi AI/tạo lại; BudgetMode, chi phí ước tính và tóm tắt Review được giữ nguyên. '
-                    'Phạm vi offline chỉ giới hạn trong Itinerary đã lưu (link video/MXH và dữ liệu trực tiếp cần mạng; không đồng bộ máy chủ trong MVP).',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSecondaryContainer,
-                    ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Itinerary đã lưu mở trực tiếp không gọi AI/tạo lại; BudgetMode, chi phí ước tính và tóm tắt Review được giữ nguyên. '
+                  'Phạm vi offline chỉ giới hạn trong Itinerary đã lưu (link video/MXH và dữ liệu trực tiếp cần mạng; không đồng bộ máy chủ trong MVP).',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSecondaryContainer,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -782,12 +922,22 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
   Widget _buildItineraryView(BuildContext context, Itinerary itinerary) {
     final reopened = _reopenedSnapshot;
     return Column(
+      key: ValueKey('itinerary-result-$_itineraryRevision'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (reopened != null) _buildOfflineScopeBanner(context, reopened),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
+        if (_justSavedOffline)
+          StaggeredEntrance(
+            index: 0,
+            child: _buildSavedOfflineConfirmation(context),
+          ),
+        if (reopened != null)
+          StaggeredEntrance(
+            index: 0,
+            child: _buildOfflineScopeBanner(context, reopened),
+          ),
+        StaggeredEntrance(
+          index: 0,
+          child: GlassSurface(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -879,55 +1029,131 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        ItineraryRouteMap(itinerary: itinerary),
+        StaggeredEntrance(
+          index: 1,
+          child: ItineraryRouteMap(itinerary: itinerary),
+        ),
         const SizedBox(height: 12),
-        for (final day in itinerary.days) _buildDayCard(context, day, itinerary.currency),
+        for (var i = 0; i < itinerary.days.length; i++)
+          StaggeredEntrance(
+            index: 2 + i,
+            child: _buildDayCard(
+              context,
+              itinerary,
+              itinerary.days[i],
+              itinerary.currency,
+              baseStaggerIndex: 2 + i,
+            ),
+          ),
       ],
     );
   }
 
-  Widget _buildDayCard(BuildContext context, ItineraryDay day, String currency) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
+  Widget _buildDayCard(
+    BuildContext context,
+    Itinerary itinerary,
+    ItineraryDay day,
+    String currency, {
+    int baseStaggerIndex = 2,
+  }) {
+    final theme = Theme.of(context);
+    final favoriteIds = _effectiveFavoriteIds;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: GlassSurface(
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
               children: [
                 Text(
                   'Ngày ${day.dayNumber}',
-                  style: Theme.of(context).textTheme.titleMedium,
+                  style: theme.textTheme.titleMedium,
                 ),
                 Text(
                   'Ước tính: ${formatCurrency(day.dayEstCost, currency)}',
-                  style: Theme.of(context).textTheme.labelLarge,
+                  style: theme.textTheme.labelLarge,
                 ),
               ],
             ),
             const SizedBox(height: 6),
             _buildBreakdownChips(context, day.costBreakdown, currency),
             const Divider(),
-            for (final item in day.items) ...[
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: CircleAvatar(child: Text('${item.order}')),
-                title: Text(item.name),
-                subtitle: Text(
-                  '${item.timeSlot.wireValue} • ${item.placeType.wireValue} • '
-                  'Mức giá Place: ${item.budgetTier.wireValue}\n'
-                  'Khoảng giá: ${formatPriceRange(item.priceMin, item.priceMax, currency)} • '
-                  '${item.avgDurationMins} phút\n'
-                  '(${item.lat.toStringAsFixed(4)}, ${item.lng.toStringAsFixed(4)})'
-                  '${item.distanceFromPrevKm != null ? ' • Cách Place trước: ${item.distanceFromPrevKm!.toStringAsFixed(2)} km' : ''}'
-                  '${item.clusterId != null ? ' • Cụm ${item.clusterId}' : ''}'
-                  '${item.movementEstCost > 0 ? '\nDi chuyển (${item.movementMode.wireValue}): +${formatCurrency(item.movementEstCost, currency)}' : ''}',
-                ),
-                trailing: Text(formatCurrency(item.estCost, currency)),
+            for (var itemIdx = 0; itemIdx < day.items.length; itemIdx++) ...[
+              Builder(
+                builder: (context) {
+                  final item = day.items[itemIdx];
+                  final isFav = favoriteIds.contains(item.placeId);
+                  return StaggeredEntrance(
+                    index: baseStaggerIndex + itemIdx + 1,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          CircleAvatar(child: Text('${item.order}')),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  item.name,
+                                  style: theme.textTheme.titleSmall,
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${item.timeSlot.wireValue} • ${item.placeType.wireValue} • '
+                                  'Mức giá Place: ${item.budgetTier.wireValue}\n'
+                                  'Khoảng giá: ${formatPriceRange(item.priceMin, item.priceMax, currency)} • '
+                                  '${item.avgDurationMins} phút\n'
+                                  '(${item.lat.toStringAsFixed(4)}, ${item.lng.toStringAsFixed(4)})'
+                                  '${item.distanceFromPrevKm != null ? ' • Cách Place trước: ${item.distanceFromPrevKm!.toStringAsFixed(2)} km' : ''}'
+                                  '${item.clusterId != null ? ' • Cụm ${item.clusterId}' : ''}'
+                                  '${item.movementEstCost > 0 ? '\nDi chuyển (${item.movementMode.wireValue}): +${formatCurrency(item.movementEstCost, currency)}' : ''}',
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                formatCurrency(item.estCost, currency),
+                                style: theme.textTheme.labelLarge,
+                              ),
+                              IconButton(
+                                key: ValueKey('favorite-toggle-${item.placeId}'),
+                                tooltip: isFav
+                                    ? 'Bỏ lưu Place yêu thích'
+                                    : 'Lưu Place yêu thích',
+                                onPressed: () =>
+                                    _toggleFavoritePlace(itinerary, item),
+                                icon: Icon(
+                                  isFav
+                                      ? Icons.favorite_rounded
+                                      : Icons.favorite_border_rounded,
+                                  color: isFav
+                                      ? theme.colorScheme.secondary
+                                      : theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
               ),
-              _buildReviewEvidenceSection(context, item),
+              _buildReviewEvidenceSection(context, day.items[itemIdx]),
               const SizedBox(height: 8),
             ],
           ],
@@ -988,13 +1214,15 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
                 'Review (${review.chunkCount} đoạn Review)',
                 style: theme.textTheme.labelMedium,
               ),
-              const SizedBox(width: 8),
               if (isUnverified)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

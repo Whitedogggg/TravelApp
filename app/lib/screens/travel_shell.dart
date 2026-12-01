@@ -4,6 +4,7 @@ import 'package:travelapp/models/destination.dart';
 import 'package:travelapp/models/itinerary.dart';
 import 'package:travelapp/screens/itinerary_planner_screen.dart';
 import 'package:travelapp/screens/saved_itineraries_screen.dart';
+import 'package:travelapp/services/favorite_places_store.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
 import 'package:travelapp/services/itinerary_snapshot_store.dart';
 import 'package:travelapp/services/review_video_controller.dart';
@@ -23,6 +24,7 @@ class TravelShell extends StatefulWidget {
     this.destinationsApiClient,
     this.videoControllerFactory,
     this.snapshotStore,
+    this.favoritePlacesStore,
   });
 
   final ItineraryApiClient apiClient;
@@ -30,6 +32,7 @@ class TravelShell extends StatefulWidget {
   final DestinationsApiClient? destinationsApiClient;
   final ReviewVideoControllerFactory? videoControllerFactory;
   final ItinerarySnapshotStore? snapshotStore;
+  final FavoritePlacesStore? favoritePlacesStore;
 
   @override
   State<TravelShell> createState() => _TravelShellState();
@@ -44,11 +47,17 @@ class _TravelShellState extends State<TravelShell> {
       ItineraryPlannerScreen.defaultDestinations;
   int _savedCount = 0;
   int _savedRefreshVersion = 0;
+  Set<String> _favoritePlaceIds = const {};
   ItinerarySnapshotStore? _fallbackSnapshotStore;
+  FavoritePlacesStore? _fallbackFavoritePlacesStore;
 
   ItinerarySnapshotStore get _snapshotStore =>
       widget.snapshotStore ??
       (_fallbackSnapshotStore ??= SharedPreferencesItinerarySnapshotStore());
+
+  FavoritePlacesStore get _favoritePlacesStore =>
+      widget.favoritePlacesStore ??
+      (_fallbackFavoritePlacesStore ??= SharedPreferencesFavoritePlacesStore());
 
   PlaceReviewsApiClient? get _reviewsClient =>
       widget.reviewsApiClient ??
@@ -59,21 +68,35 @@ class _TravelShellState extends State<TravelShell> {
   @override
   void initState() {
     super.initState();
-    _refreshSavedCount();
+    _refreshSavedCounts();
   }
 
-  Future<void> _refreshSavedCount() async {
+  Future<T> _loadOrFallback<T>(Future<T> Function() loader, T fallback) async {
     try {
-      final snapshots = await _snapshotStore.listSnapshots();
-      if (!mounted) return;
-      setState(() {
-        _savedCount = snapshots.length;
-      });
+      return await loader();
     } on MissingPluginException {
-      // Widget tests without SharedPreferences mock keep count 0.
+      return fallback;
     } catch (_) {
-      // Non-fatal: shell remains usable if local count cannot preload.
+      return fallback;
     }
+  }
+
+  Future<void> _refreshSavedCounts() async {
+    final snapshots = await _loadOrFallback(
+      _snapshotStore.listSnapshots,
+      const <SavedItinerarySnapshot>[],
+    );
+    final favorites = await _loadOrFallback(
+      _favoritePlacesStore.listFavorites,
+      const <FavoritePlace>[],
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _favoritePlaceIds =
+          Set.unmodifiable(favorites.map((item) => item.placeId));
+      _savedCount = snapshots.length + _favoritePlaceIds.length;
+    });
   }
 
   void _selectTab(TravelTab tab) {
@@ -111,6 +134,8 @@ class _TravelShellState extends State<TravelShell> {
                 destinationsApiClient: widget.destinationsApiClient,
                 videoControllerFactory: widget.videoControllerFactory,
                 snapshotStore: _snapshotStore,
+                favoritePlacesStore: _favoritePlacesStore,
+                favoritePlaceIds: _favoritePlaceIds,
                 showSavedActionInAppBar: false,
                 embeddedInShell: true,
                 externalSnapshot: _externalSnapshot,
@@ -130,7 +155,11 @@ class _TravelShellState extends State<TravelShell> {
                   setState(() => _destinations = destinations);
                 },
                 onSnapshotsChanged: () {
-                  _refreshSavedCount();
+                  _refreshSavedCounts();
+                  setState(() => _savedRefreshVersion += 1);
+                },
+                onFavoritesChanged: () {
+                  _refreshSavedCounts();
                   setState(() => _savedRefreshVersion += 1);
                 },
               ),
@@ -169,9 +198,11 @@ class _TravelShellState extends State<TravelShell> {
               enabled: _selectedTab == TravelTab.saved,
               child: SavedItinerariesScreen(
                 snapshotStore: _snapshotStore,
+                favoritePlacesStore: _favoritePlacesStore,
                 embeddedInShell: true,
                 refreshVersion: _savedRefreshVersion,
-                onSnapshotsChanged: _refreshSavedCount,
+                onSnapshotsChanged: _refreshSavedCounts,
+                onFavoritesChanged: _refreshSavedCounts,
                 onSelectSnapshot: _handleOpenSavedSnapshot,
               ),
             ),

@@ -65,13 +65,11 @@ class ReviewFeedItem {
       estCost: resolvedCost,
       priceMin: fallbackPlace?.priceMin ?? resolvedCost,
       priceMax: fallbackPlace?.priceMax ?? resolvedCost,
-      avgDurationMins: fallbackPlace?.avgDurationMins ?? 45,
+      avgDurationMins: fallbackPlace?.avgDurationMins ?? 0,
       lat: resolvedLat,
       lng: resolvedLng,
-      verifiedReviewCount: fallbackPlace?.verifiedReviewCount ??
-          (verificationStatus == ReviewVerificationStatus.verified ? 1 : 0),
-      unverifiedReviewCount: fallbackPlace?.unverifiedReviewCount ??
-          (verificationStatus == ReviewVerificationStatus.unverified ? 1 : 0),
+      verifiedReviewCount: fallbackPlace?.verifiedReviewCount ?? 0,
+      unverifiedReviewCount: fallbackPlace?.unverifiedReviewCount ?? 0,
       verificationStatus: verificationStatus,
     );
   }

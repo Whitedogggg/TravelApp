@@ -9,9 +9,13 @@ import 'package:travelapp/main.dart';
 import 'package:travelapp/models/destination.dart';
 import 'package:travelapp/models/itinerary.dart';
 import 'package:travelapp/models/review_feed.dart';
+import 'package:travelapp/screens/saved_itineraries_screen.dart';
+import 'package:travelapp/services/favorite_places_store.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
+import 'package:travelapp/services/itinerary_snapshot_store.dart';
 import 'package:travelapp/services/review_video_controller.dart';
 import 'package:travelapp/widgets/liquid_glass.dart';
+import 'package:travelapp/widgets/place_summary_widgets.dart';
 import 'package:travelapp/widgets/review_video_feed.dart';
 
 class _StubItineraryApiClient implements ItineraryApiClient {
@@ -913,12 +917,14 @@ void main() {
     final indicator = tester.widget<LinearProgressIndicator>(progressFinder);
     expect(indicator.value, closeTo(controller.progress, 1e-4));
 
-    // Tap video stage pauses, tap again resumes.
+    // Tap video stage pauses, tap again resumes (wait past kDoubleTapTimeout).
     await tester.tap(find.byKey(const Key('video-stage-tap-target')));
+    await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
     expect(controller.isPlaying, isFalse);
 
     await tester.tap(find.byKey(const Key('video-stage-tap-target')));
+    await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
     expect(controller.isPlaying, isTrue);
 
@@ -1329,6 +1335,62 @@ void main() {
     await tester.tap(find.text('Thử lại'));
     await tester.pumpAndSettle();
     expect(find.text('Review toàn Đà Lạt sau khi bỏ lọc.'), findsOneWidget);
+  });
+
+  testWidgets(
+      'ReviewFeedItem.resolvePlaceSummary never invents synthetic 45 phút or 1 review count, and Place cards omit zero duration/review counts',
+      (WidgetTester tester) async {
+    const feedItem = ReviewFeedItem(
+      reviewId: 'rev-no-fallback',
+      sourceUrl: 'https://www.tiktok.com/@a/video/1',
+      attribution: '@a (TikTok)',
+      verificationStatus: ReviewVerificationStatus.unverified,
+      cleanedSummary: 'Ngon bổ rẻ.',
+      highlightedFoods: [],
+      costTips: [],
+      placeId: 'dl-no-fallback',
+      placeName: 'Quán Chưa Có Duration',
+      placeType: PlaceType.eating,
+      budgetTier: BudgetTier.saving,
+      estCost: 35000,
+      lat: 11.94,
+      lng: 108.44,
+    );
+
+    final resolved = feedItem.resolvePlaceSummary();
+    expect(resolved, isNotNull);
+    expect(resolved!.avgDurationMins, 0);
+    expect(resolved.verifiedReviewCount, 0);
+    expect(resolved.unverifiedReviewCount, 0);
+
+    final favoriteStore = InMemoryFavoritePlacesStore();
+    await favoriteStore.saveFavorite(
+      FavoritePlace.fromPlaceSummary(resolved, destinationName: 'Đà Lạt'),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              PlaceSummaryHeaderAndMeta(place: resolved),
+              Expanded(
+                child: SavedItinerariesScreen(
+                  snapshotStore: InMemoryItinerarySnapshotStore(),
+                  favoritePlacesStore: favoriteStore,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('45 phút'), findsNothing);
+    expect(find.textContaining('0 phút'), findsNothing);
+    expect(find.textContaining('Review:'), findsNothing);
+    expect(find.text('Chưa kiểm chứng'), findsNWidgets(2));
   });
 }
 

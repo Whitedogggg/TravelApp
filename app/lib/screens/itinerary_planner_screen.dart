@@ -12,6 +12,7 @@ import 'package:travelapp/widgets/itinerary_route_map.dart';
 import 'package:travelapp/widgets/liquid_glass.dart';
 import 'package:travelapp/widgets/lottie_state_view.dart';
 import 'package:travelapp/widgets/map_canvas_projection.dart';
+import 'package:travelapp/widgets/place_summary_widgets.dart';
 import 'package:travelapp/widgets/review_video_feed.dart';
 import 'package:travelapp/widgets/source_link_helper.dart';
 import 'package:travelapp/widgets/staggered_entrance.dart';
@@ -538,7 +539,12 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
             : null,
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          16 + MediaQuery.paddingOf(context).bottom,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1338,19 +1344,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                 style: theme.textTheme.labelMedium,
               ),
               if (isUnverified)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.tertiaryContainer,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    'Chưa kiểm chứng',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onTertiaryContainer,
-                    ),
-                  ),
-                ),
+                VerificationStatusPill(status: review.verificationStatus),
             ],
           ),
           const SizedBox(height: 4),

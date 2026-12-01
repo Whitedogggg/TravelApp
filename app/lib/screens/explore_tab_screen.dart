@@ -309,7 +309,12 @@ class _ExploreTabScreenState extends State<ExploreTabScreen> {
       backgroundColor: Colors.transparent,
       appBar: AppBar(title: const Text('Khám phá Destination')),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          16 + MediaQuery.paddingOf(context).bottom,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

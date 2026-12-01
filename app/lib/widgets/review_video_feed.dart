@@ -77,11 +77,6 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
   int _loadGeneration = 0;
   bool _showHeartBurst = false;
   int _heartBurstPageIndex = -1;
-  Duration? _lastCardTapTimestamp;
-  Offset? _lastCardTapPosition;
-  int? _lastCardTapIndex;
-  int? _activePointerId;
-  Offset? _activePointerDownPosition;
   String? _feedError;
   String? _loadMoreError;
   ReviewVideoSurfaceController? _activeController;
@@ -462,6 +457,7 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
       );
     }
 
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -475,16 +471,16 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
           },
         ),
         if (_isLoadingMore)
-          const Positioned(
+          Positioned(
             left: 0,
             right: 0,
-            bottom: 0,
-            child: LinearProgressIndicator(minHeight: 2),
+            bottom: bottomInset,
+            child: const LinearProgressIndicator(minHeight: 2),
           ),
         if (_loadMoreError != null && _hasMore && !_isLoadingMore)
           Positioned(
             left: 14,
-            bottom: 4,
+            bottom: 4 + bottomInset,
             child: LiquidGlassCapsule(
               onTap: _loadNextPage,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -560,56 +556,16 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
     }
   }
 
-  void _handleCardPointerDown(PointerDownEvent event) {
-    _activePointerId = event.pointer;
-    _activePointerDownPosition = event.position;
-  }
-
-  void _handleCardPointerMove(PointerMoveEvent event) {
-    final downPos = _activePointerDownPosition;
-    if (_activePointerId == event.pointer &&
-        downPos != null &&
-        (event.position - downPos).distance > 18.0) {
-      _activePointerId = null;
-      _activePointerDownPosition = null;
-    }
-  }
-
-  void _handleCardPointerUp(
-    PointerUpEvent event,
-    int index,
-    ReviewFeedItem item,
-  ) {
-    if (_activePointerId != event.pointer) return;
-    _activePointerId = null;
-    _activePointerDownPosition = null;
-
-    final now = event.timeStamp;
-    final prevTime = _lastCardTapTimestamp;
-    final prevPos = _lastCardTapPosition;
-    final prevIndex = _lastCardTapIndex;
-
-    if (prevTime != null &&
-        prevPos != null &&
-        prevIndex == index &&
-        (now - prevTime) <= const Duration(milliseconds: 300) &&
-        (event.position - prevPos).distance <= 48.0) {
-      _lastCardTapTimestamp = null;
-      _lastCardTapPosition = null;
-      _lastCardTapIndex = null;
-      _handleDoubleTapCard(index, item);
+  void _toggleActivePlayback() {
+    final controller = _activeController;
+    if (controller == null ||
+        controller.state != ReviewVideoPlaybackState.ready) {
       return;
     }
-
-    _lastCardTapTimestamp = now;
-    _lastCardTapPosition = event.position;
-    _lastCardTapIndex = index;
-  }
-
-  void _handleCardPointerCancel(PointerCancelEvent event) {
-    if (_activePointerId == event.pointer) {
-      _activePointerId = null;
-      _activePointerDownPosition = null;
+    if (controller.isPlaying) {
+      controller.pause();
+    } else {
+      controller.play();
     }
   }
 
@@ -689,24 +645,40 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
     final hasDirectStream =
         item.videoStreamUrl != null && item.videoStreamUrl!.trim().isNotEmpty;
     final isActive = index == _activeIndex && _activeController != null;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
 
     return Stack(
       fit: StackFit.expand,
       children: [
         Positioned.fill(
-          child: Listener(
+          child: GestureDetector(
             key: Key('video-card-gesture-surface-$index'),
             behavior: HitTestBehavior.opaque,
-            onPointerDown: _handleCardPointerDown,
-            onPointerMove: _handleCardPointerMove,
-            onPointerUp: (event) => _handleCardPointerUp(event, index, item),
-            onPointerCancel: _handleCardPointerCancel,
+            onDoubleTap: () => _handleDoubleTapCard(index, item),
+            onTap: hasDirectStream && isActive ? _toggleActivePlayback : null,
             child: DecoratedBox(
-              decoration: const BoxDecoration(color: Color(0xFF050D1A)),
+              decoration: !hasDirectStream
+                  ? const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Color(0xFF050D1A),
+                          Color(0xFF0B1E34),
+                          Color(0xFF172554),
+                        ],
+                      ),
+                    )
+                  : const BoxDecoration(color: Color(0xFF050D1A)),
               child: !hasDirectStream
-                  ? _buildRichStoryCard(context, item)
+                  ? null
                   : isActive
-                      ? _buildActiveVideoArea(context, _activeController!, item)
+                      ? _buildActiveVideoArea(
+                          context,
+                          _activeController!,
+                          item,
+                          bottomInset,
+                        )
                       : const Center(
                           child: Icon(
                             Icons.play_circle_outline,
@@ -717,13 +689,20 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
             ),
           ),
         ),
+        if (!hasDirectStream)
+          Positioned(
+            top: 112,
+            left: 24,
+            right: 88,
+            child: _buildRichStoryCard(context, item),
+          ),
         Positioned(
           left: 0,
           right: 0,
           bottom: 0,
           child: IgnorePointer(
             child: Container(
-              height: 280,
+              height: 280 + bottomInset,
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
@@ -746,12 +725,12 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
         Positioned(
           left: 14,
           right: 84,
-          bottom: hasDirectStream ? 14 : 18,
+          bottom: (hasDirectStream ? 14 : 18) + bottomInset,
           child: _buildBottomInfoOverlay(context, index, item),
         ),
         Positioned(
           right: 12,
-          bottom: hasDirectStream ? 18 : 22,
+          bottom: (hasDirectStream ? 18 : 22) + bottomInset,
           child: _buildActionRail(context, index, item, hasDirectStream, isActive),
         ),
       ],
@@ -971,30 +950,19 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
     BuildContext context,
     ReviewFeedItem item,
   ) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xFF050D1A),
-            Color(0xFF0B1E34),
-            Color(0xFF172554),
-          ],
-        ),
-      ),
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 88, 88, 180),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IgnorePointer(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               const Icon(
                 Icons.ondemand_video_outlined,
-                size: 48,
+                size: 40,
                 color: Color(0xFF7DD3FC),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               const Text(
                 'Link video gốc (cần mạng để mở)',
                 style: TextStyle(
@@ -1010,38 +978,38 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
                 style: const TextStyle(color: Colors.white70, fontSize: 13),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                alignment: WrapAlignment.center,
-                children: [
-                  FilledButton.tonalIcon(
-                    key: const Key('video-rich-card-open-source'),
-                    onPressed: () => openSourceUrlWithFallback(
-                      context,
-                      item.sourceUrl,
-                      externalUrlLauncher: widget.externalUrlLauncher,
-                    ),
-                    icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                    label: const Text('Mở video gốc'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () =>
-                        copySourceUrlWithFeedback(context, item.sourceUrl),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: const BorderSide(color: Color(0xFF7DD3FC)),
-                    ),
-                    icon: const Icon(Icons.copy, size: 16),
-                    label: const Text('Sao chép link video gốc'),
-                  ),
-                ],
-              ),
             ],
           ),
         ),
-      ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.center,
+          children: [
+            FilledButton.tonalIcon(
+              key: const Key('video-rich-card-open-source'),
+              onPressed: () => openSourceUrlWithFallback(
+                context,
+                item.sourceUrl,
+                externalUrlLauncher: widget.externalUrlLauncher,
+              ),
+              icon: const Icon(Icons.open_in_new_rounded, size: 16),
+              label: const Text('Mở video gốc'),
+            ),
+            OutlinedButton.icon(
+              key: const Key('video-rich-card-copy-source'),
+              onPressed: () => copySourceUrlWithFeedback(context, item.sourceUrl),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                side: const BorderSide(color: Color(0xFF7DD3FC)),
+              ),
+              icon: const Icon(Icons.copy, size: 16),
+              label: const Text('Sao chép link video gốc'),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -1049,6 +1017,7 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
     BuildContext context,
     ReviewVideoSurfaceController controller,
     ReviewFeedItem item,
+    double bottomInset,
   ) {
     return AnimatedBuilder(
       animation: controller,
@@ -1063,16 +1032,8 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
             return Stack(
               fit: StackFit.expand,
               children: [
-                GestureDetector(
+                SizedBox.expand(
                   key: const Key('video-stage-tap-target'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    if (controller.isPlaying) {
-                      controller.pause();
-                    } else {
-                      controller.play();
-                    }
-                  },
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
@@ -1098,7 +1059,7 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
                 Positioned(
                   left: 0,
                   right: 0,
-                  bottom: 0,
+                  bottom: bottomInset,
                   child: LinearProgressIndicator(
                     key: const Key('video-playback-progress'),
                     value: controller.progress,
@@ -1114,7 +1075,7 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
           case ReviewVideoPlaybackState.networkError:
             return Center(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 84, 84, 180),
+                padding: EdgeInsets.fromLTRB(20, 84, 84, 180 + bottomInset),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [

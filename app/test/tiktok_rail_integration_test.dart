@@ -459,11 +459,13 @@ void main() {
       expect(favRect.width, greaterThanOrEqualTo(44));
       expect(favRect.height, greaterThanOrEqualTo(48));
 
-      // Single tap still toggles play/pause on direct stream video.
+      // Single tap still toggles play/pause on direct stream video (wait past kDoubleTapTimeout).
       await tester.tap(find.byKey(const Key('video-stage-tap-target')));
+      await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       expect(factory.created.single.isPlaying, isFalse);
       await tester.tap(find.byKey(const Key('video-stage-tap-target')));
+      await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       expect(factory.created.single.isPlaying, isTrue);
 
@@ -554,6 +556,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(find.byKey(const Key('video-heart-burst')), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('video-heart-burst')), findsNothing);
       expect(await favoriteStore.isFavorite('dl-an-cafe'), isTrue);
@@ -669,6 +672,11 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Bánh Mì Xíu Mại Bé Linh'), findsOneWidget);
+      expect(find.textContaining('35 phút'), findsOneWidget);
+      expect(
+        find.textContaining('Review: 0 đã kiểm chứng / 1 chưa kiểm chứng'),
+        findsOneWidget,
+      );
       expect(find.textContaining('11.9389, 108.4352'), findsOneWidget);
       expect(find.text('Chưa kiểm chứng'), findsWidgets);
     },
@@ -863,6 +871,140 @@ void main() {
         Theme.of(tester.element(find.text('Trang chủ'))).brightness,
         Brightness.light,
       );
+    },
+  );
+
+  testWidgets(
+    'Double-tapping a playing video triggers heart burst + saves favorite WITHOUT pausing playback, and tapping Rich Story Card buttons twice does NOT trigger heart burst',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (_) async => null);
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
+      final launcher = _FakeExternalUrlLauncher(result: true);
+      final favoriteStore = InMemoryFavoritePlacesStore();
+      final factory = _FakeVideoControllerFactory();
+      final apiClient = _FakeRailApiClient(
+        destinationReviews: const {
+          'da-lat': DestinationReviewsPage(
+            destinationId: 'da-lat',
+            totalCount: 2,
+            hasMore: false,
+            requiresNetwork: true,
+            items: [
+              ReviewFeedItem(
+                placeId: 'dl-banh-mi-xiu-mai-bh',
+                placeName: 'Bánh Mì Xíu Mại Bé Linh',
+                placeType: PlaceType.eating,
+                budgetTier: BudgetTier.saving,
+                estCost: 30000,
+                lat: 11.9389,
+                lng: 108.4352,
+                reviewId: 'rev-playing-1',
+                sourceUrl: 'https://www.tiktok.com/@dalatangi/video/731001',
+                videoStreamUrl: 'https://cdn.example.com/streams/731001.mp4',
+                attribution: '@dalatangi (TikTok)',
+                verificationStatus: ReviewVerificationStatus.unverified,
+                cleanedSummary: 'Xíu mại nóng hổi ăn kèm bánh mì giòn.',
+                highlightedFoods: ['Xíu mại chén'],
+                costTips: ['30.000 VND'],
+              ),
+              ReviewFeedItem(
+                placeId: 'dl-an-cafe',
+                placeName: 'An Cafe',
+                placeType: PlaceType.cafe,
+                budgetTier: BudgetTier.moderate,
+                estCost: 55000,
+                lat: 11.9410,
+                lng: 108.4380,
+                reviewId: 'rev-story-buttons-2',
+                sourceUrl: 'https://www.youtube.com/watch?v=ancafe2',
+                attribution: 'Mê Cà Phê (YouTube)',
+                verificationStatus: ReviewVerificationStatus.verified,
+                cleanedSummary: 'Quán gỗ yên bình giữa thông.',
+                highlightedFoods: ['Cà phê phin'],
+                costTips: ['55.000 VND'],
+              ),
+            ],
+          ),
+        },
+      );
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(disableAnimations: false),
+          child: TravelApp(
+            apiClient: apiClient,
+            destinationsApiClient: apiClient,
+            reviewsApiClient: apiClient,
+            favoritePlacesStore: favoriteStore,
+            videoControllerFactory: factory,
+            externalUrlLauncher: launcher,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Video'));
+      await tester.pumpAndSettle();
+
+      final controller = factory.created.single;
+      expect(controller.isPlaying, isTrue);
+
+      // Double-tap playing video stage -> heart burst + saved favorite, playback stays playing.
+      final stageTarget = find.byKey(const Key('video-stage-tap-target'));
+      await tester.tap(stageTarget);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(stageTarget);
+      await tester.pump(const Duration(milliseconds: 60));
+
+      expect(find.byKey(const Key('video-heart-burst')), findsOneWidget);
+      expect(controller.isPlaying, isTrue);
+
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      expect(controller.isPlaying, isTrue);
+      expect(
+        await favoriteStore.isFavorite('dl-banh-mi-xiu-mai-bh'),
+        isTrue,
+      );
+
+      // Swipe to Rich Story Card (index 1).
+      await tester.drag(find.byType(PageView), const Offset(0, -500));
+      await tester.pumpAndSettle();
+
+      // Tap 'Mở video gốc' twice quickly -> opens URL, NEVER triggers heart burst or favorite.
+      final openBtn = find.byKey(const Key('video-rich-card-open-source'));
+      expect(openBtn, findsOneWidget);
+      await tester.tap(openBtn);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(openBtn);
+      await tester.pump(const Duration(milliseconds: 60));
+
+      expect(find.byKey(const Key('video-heart-burst')), findsNothing);
+      expect(await favoriteStore.isFavorite('dl-an-cafe'), isFalse);
+      expect(launcher.launchedUrls, hasLength(2));
+
+      // Tap 'Sao chép link video gốc' twice quickly -> copies link, NEVER triggers heart burst.
+      final copyBtn = find.byKey(const Key('video-rich-card-copy-source'));
+      expect(copyBtn, findsOneWidget);
+      await tester.tap(copyBtn);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(copyBtn);
+      await tester.pump(const Duration(milliseconds: 60));
+
+      expect(find.byKey(const Key('video-heart-burst')), findsNothing);
+      expect(await favoriteStore.isFavorite('dl-an-cafe'), isFalse);
+      await tester.pumpAndSettle();
     },
   );
 }

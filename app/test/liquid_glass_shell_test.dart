@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:travelapp/main.dart';
 import 'package:travelapp/models/destination.dart';
 import 'package:travelapp/models/itinerary.dart';
+import 'package:travelapp/models/review_feed.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
 import 'package:travelapp/theme/app_motion.dart';
 import 'package:travelapp/theme/app_theme.dart';
@@ -348,10 +349,101 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });
+
+  testWidgets(
+      'TravelShell sets extendBody: true and clears floating LiquidGlassBottomBar on Video overlays at 375x812 and 800x600',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final apiClient = _FakeShellApiClient();
+
+    for (final size in const [Size(375, 812), Size(800, 600)]) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MediaQuery(
+          key: ValueKey('shell-extend-body-${size.width}x${size.height}'),
+          data: const MediaQueryData(disableAnimations: true),
+          child: TravelApp(
+            apiClient: apiClient,
+            destinationsApiClient: apiClient,
+            reviewsApiClient: apiClient,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final shellScaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+      expect(shellScaffold.extendBody, isTrue);
+
+      await tester.tap(find.text('Video'));
+      await tester.pumpAndSettle();
+
+      final bottomBarRect = tester.getRect(find.byType(LiquidGlassBottomBar));
+      final openSourceButtonRect =
+          tester.getRect(find.byKey(const Key('video-open-source-button-0')));
+      final sourceUrlTextRect = tester.getRect(
+        find.text('https://www.tiktok.com/@dalatangi/video/731001'),
+      );
+
+      expect(openSourceButtonRect.bottom, lessThanOrEqualTo(bottomBarRect.top));
+      expect(sourceUrlTextRect.bottom, lessThanOrEqualTo(bottomBarRect.top));
+    }
+  });
 }
 
-class _FakeShellApiClient implements ItineraryApiClient, DestinationsApiClient {
+class _FakeShellApiClient
+    implements ItineraryApiClient, DestinationsApiClient, PlaceReviewsApiClient {
   int generateCalls = 0;
+
+  @override
+  Future<PlaceReviewsPage> fetchPlaceReviews(
+    String placeId, {
+    int offset = 0,
+    int limit = 5,
+  }) async {
+    return PlaceReviewsPage(
+      placeId: placeId,
+      totalCount: 0,
+      hasMore: false,
+      requiresNetwork: true,
+      items: const [],
+    );
+  }
+
+  @override
+  Future<DestinationReviewsPage> fetchDestinationReviews(
+    String destinationId, {
+    int offset = 0,
+    int limit = 5,
+  }) async {
+    return const DestinationReviewsPage(
+      destinationId: 'da-lat',
+      totalCount: 1,
+      hasMore: false,
+      requiresNetwork: true,
+      items: [
+        ReviewFeedItem(
+          placeId: 'dl-ho-xuan-huong',
+          placeName: 'Hồ Xuân Hương',
+          placeType: PlaceType.sightseeing,
+          budgetTier: BudgetTier.saving,
+          estCost: 0,
+          lat: 11.9416,
+          lng: 108.4419,
+          reviewId: 'rev-shell-1',
+          sourceUrl: 'https://www.tiktok.com/@dalatangi/video/731001',
+          attribution: '@dalatangi (TikTok)',
+          verificationStatus: ReviewVerificationStatus.verified,
+          cleanedSummary: 'Không khí mát mẻ quanh hồ.',
+          highlightedFoods: [],
+          costTips: [],
+        ),
+      ],
+    );
+  }
 
   @override
   Future<DestinationsPage> fetchDestinations({

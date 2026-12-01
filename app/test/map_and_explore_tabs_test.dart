@@ -402,6 +402,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Bản đồ • Đà Lạt'), findsOneWidget);
+    expect(find.text('Bộ lọc Place DB:'), findsOneWidget);
     // Grounded DB Place markers appear immediately for the active Destination.
     expect(find.byKey(const Key('destination-place-marker-dl-ho-xuan-huong')),
         findsOneWidget);
@@ -441,6 +442,7 @@ void main() {
     expect(find.byType(ItineraryRouteMap), findsOneWidget);
     expect(find.byKey(const Key('map-marker-d1-o1')), findsOneWidget);
     expect(find.byKey(const Key('map-marker-d1-o2')), findsOneWidget);
+    expect(find.text('Bộ lọc Place DB & Tạo lại lộ trình:'), findsOneWidget);
   });
 
   testWidgets(

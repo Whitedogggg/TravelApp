@@ -216,6 +216,7 @@ class _TravelShellState extends State<TravelShell> {
   Widget build(BuildContext context) {
     return AuroraBackdrop(
       child: Scaffold(
+        extendBody: true,
         backgroundColor: Colors.transparent,
         body: IndexedStack(
           index: _selectedTab.index,

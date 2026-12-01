@@ -48,6 +48,19 @@ class PlaceSummaryHeaderAndMeta extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final metaParts = <String>[
+      place.placeType.displayLabel,
+      'Tier: ${place.budgetTier.wireValue}',
+      if (place.avgDurationMins > 0) '${place.avgDurationMins} phút',
+      formatPriceRange(place.priceMin, place.priceMax, 'VND'),
+    ];
+    final reviewAndCoordsParts = <String>[
+      if (place.verifiedReviewCount > 0 || place.unverifiedReviewCount > 0)
+        'Review: ${place.verifiedReviewCount} đã kiểm chứng / '
+        '${place.unverifiedReviewCount} chưa kiểm chứng',
+      'Toạ độ DB: (${place.lat.toStringAsFixed(4)}, ${place.lng.toStringAsFixed(4)})',
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -63,16 +76,12 @@ class PlaceSummaryHeaderAndMeta extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         Text(
-          '${place.placeType.displayLabel} • Tier: ${place.budgetTier.wireValue} • '
-          '${place.avgDurationMins} phút • '
-          '${formatPriceRange(place.priceMin, place.priceMax, 'VND')}',
+          metaParts.join(' • '),
           style: theme.textTheme.bodySmall,
         ),
         const SizedBox(height: 2),
         Text(
-          'Review: ${place.verifiedReviewCount} đã kiểm chứng / '
-          '${place.unverifiedReviewCount} chưa kiểm chứng • '
-          'Toạ độ DB: (${place.lat.toStringAsFixed(4)}, ${place.lng.toStringAsFixed(4)})',
+          reviewAndCoordsParts.join(' • '),
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),

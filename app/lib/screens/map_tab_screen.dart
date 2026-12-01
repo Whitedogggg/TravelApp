@@ -256,7 +256,12 @@ class _MapTabScreenState extends State<MapTabScreen> {
       backgroundColor: Colors.transparent,
       appBar: AppBar(title: Text('Bản đồ • $titleDestination')),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          16 + MediaQuery.paddingOf(context).bottom,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -353,14 +358,18 @@ class _MapTabScreenState extends State<MapTabScreen> {
             else
               _buildDestinationPlacesMap(context, visiblePlaces),
             const SizedBox(height: 12),
-            _buildFilterCard(context, hasItinerary),
+            _buildFilterCard(context, hasItinerary, showRouteMap),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildFilterCard(BuildContext context, bool hasItinerary) {
+  Widget _buildFilterCard(
+    BuildContext context,
+    bool hasItinerary,
+    bool showRouteMap,
+  ) {
     final theme = Theme.of(context);
     return GlassSurface(
       padding: const EdgeInsets.all(14),
@@ -368,7 +377,9 @@ class _MapTabScreenState extends State<MapTabScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Bộ lọc PostGIS & tạo nhanh',
+            showRouteMap
+                ? 'Bộ lọc Place DB & Tạo lại lộ trình:'
+                : 'Bộ lọc Place DB:',
             style: theme.textTheme.titleSmall,
           ),
           const SizedBox(height: 8),
@@ -449,10 +460,19 @@ class _MapTabScreenState extends State<MapTabScreen> {
     final theme = Theme.of(context);
     PlaceSummary? selectedPlace;
     if (_selectedPlaceId != null) {
-      for (final place in places) {
+      // Prefer DB-backed PlaceSummary from _destinationPlaces over focusedPlace.
+      for (final place in _destinationPlaces) {
         if (place.placeId == _selectedPlaceId) {
           selectedPlace = place;
           break;
+        }
+      }
+      if (selectedPlace == null) {
+        for (final place in places) {
+          if (place.placeId == _selectedPlaceId) {
+            selectedPlace = place;
+            break;
+          }
         }
       }
     }

@@ -5,6 +5,7 @@ import 'package:travelapp/services/favorite_places_store.dart';
 import 'package:travelapp/services/itinerary_snapshot_store.dart';
 import 'package:travelapp/widgets/liquid_glass.dart';
 import 'package:travelapp/widgets/lottie_state_view.dart';
+import 'package:travelapp/widgets/place_summary_widgets.dart';
 import 'package:travelapp/widgets/staggered_entrance.dart';
 
 class SavedItinerariesScreen extends StatefulWidget {
@@ -139,7 +140,12 @@ class _SavedItinerariesScreenState extends State<SavedItinerariesScreen> {
                   ),
                 )
               : ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    12,
+                    16,
+                    24 + MediaQuery.paddingOf(context).bottom,
+                  ),
                   children: [
                     StaggeredEntrance(
                       index: 0,
@@ -311,8 +317,10 @@ class _SavedItinerariesScreenState extends State<SavedItinerariesScreen> {
   }
 
   Widget _buildFavoritePlaceCard(ThemeData theme, FavoritePlace place) {
-    final isVerified =
-        place.verificationStatus == ReviewVerificationStatus.verified;
+    final priceAndDuration = <String>[
+      'Khoảng giá: ${formatPriceRange(place.priceMin, place.priceMax, place.currency)}',
+      if (place.avgDurationMins > 0) '${place.avgDurationMins} phút',
+    ].join(' • ');
     return GlassSurface(
       padding: const EdgeInsets.all(14),
       child: Row(
@@ -340,8 +348,7 @@ class _SavedItinerariesScreenState extends State<SavedItinerariesScreen> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'Khoảng giá: ${formatPriceRange(place.priceMin, place.priceMax, place.currency)} • '
-                  '${place.avgDurationMins} phút',
+                  priceAndDuration,
                   style: theme.textTheme.bodySmall,
                 ),
                 const SizedBox(height: 2),
@@ -352,24 +359,7 @@ class _SavedItinerariesScreenState extends State<SavedItinerariesScreen> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: isVerified
-                        ? theme.colorScheme.primaryContainer
-                        : theme.colorScheme.tertiaryContainer,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    isVerified ? 'Đã kiểm chứng' : 'Chưa kiểm chứng',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: isVerified
-                          ? theme.colorScheme.onPrimaryContainer
-                          : theme.colorScheme.onTertiaryContainer,
-                    ),
-                  ),
-                ),
+                VerificationStatusPill(status: place.verificationStatus),
               ],
             ),
           ),

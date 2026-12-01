@@ -10,6 +10,7 @@ import 'package:travelapp/services/review_video_controller.dart';
 import 'package:travelapp/widgets/itinerary_route_map.dart';
 import 'package:travelapp/widgets/liquid_glass.dart';
 import 'package:travelapp/widgets/lottie_state_view.dart';
+import 'package:travelapp/widgets/map_canvas_projection.dart';
 import 'package:travelapp/widgets/review_video_feed.dart';
 import 'package:travelapp/widgets/source_link_helper.dart';
 import 'package:travelapp/widgets/staggered_entrance.dart';
@@ -27,10 +28,13 @@ class ItineraryPlannerScreen extends StatefulWidget {
     this.showSavedActionInAppBar = true,
     this.embeddedInShell = false,
     this.externalSnapshot,
+    this.externalItinerary,
     this.externalDestinationId,
+    this.externalDestinations,
     this.onItineraryChanged,
     this.onDestinationChanged,
     this.onDestinationsLoaded,
+    this.onPlanningConfigChanged,
     this.onSnapshotsChanged,
     this.onFavoritesChanged,
   });
@@ -120,10 +124,13 @@ class ItineraryPlannerScreen extends StatefulWidget {
   final bool showSavedActionInAppBar;
   final bool embeddedInShell;
   final SavedItinerarySnapshot? externalSnapshot;
+  final Itinerary? externalItinerary;
   final String? externalDestinationId;
+  final List<DestinationSummary>? externalDestinations;
   final ValueChanged<Itinerary?>? onItineraryChanged;
   final ValueChanged<String>? onDestinationChanged;
   final ValueChanged<List<DestinationSummary>>? onDestinationsLoaded;
+  final ValueChanged<PlanningConfig>? onPlanningConfigChanged;
   final VoidCallback? onSnapshotsChanged;
   final VoidCallback? onFavoritesChanged;
 
@@ -237,20 +244,15 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
     'total_comfort': 'Thoải mái tổng thể',
   };
 
-  static const List<(double?, String)> _radiusOptions = [
-    (null, 'Toàn bộ'),
-    (3.0, '3 km'),
-    (5.0, '5 km'),
-    (10.0, '10 km'),
-    (20.0, '20 km'),
-  ];
-
-  static const Map<PlaceType, String> _placeTypeLabels = {
-    PlaceType.eating: 'Ăn uống',
-    PlaceType.sightseeing: 'Tham quan',
-    PlaceType.cafe: 'Cà phê',
-    PlaceType.lodging: 'Lưu trú',
-  };
+  void _notifyPlanningConfigChanged() {
+    widget.onPlanningConfigChanged?.call(
+      PlanningConfig(
+        days: _selectedDays,
+        budgetMode: _selectedBudgetMode,
+        preferences: _selectedPreferences.toList()..sort(),
+      ),
+    );
+  }
 
   String _selectedDestinationId = 'da-lat';
   int _selectedDays = 2;
@@ -293,6 +295,24 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
   @override
   void didUpdateWidget(covariant ItineraryPlannerScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final incomingDestinations = widget.externalDestinations;
+    if (incomingDestinations != null &&
+        incomingDestinations != oldWidget.externalDestinations &&
+        incomingDestinations.isNotEmpty) {
+      final existingIds = _destinations.map((d) => d.destinationId).toSet();
+      final merged = [..._destinations];
+      for (final dest in incomingDestinations) {
+        if (!existingIds.contains(dest.destinationId)) {
+          merged.add(dest);
+          existingIds.add(dest.destinationId);
+        }
+      }
+      if (merged.length != _destinations.length) {
+        setState(() {
+          _destinations = merged;
+        });
+      }
+    }
     final incomingSnapshot = widget.externalSnapshot;
     if (incomingSnapshot != null &&
         incomingSnapshot != oldWidget.externalSnapshot) {
@@ -302,6 +322,19 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
         _itineraryRevision += 1;
         _justSavedOffline = false;
         _selectedDestinationId = incomingSnapshot.itinerary.destinationId;
+        _errorMessage = null;
+      });
+    }
+    final incomingItinerary = widget.externalItinerary;
+    if (incomingItinerary != null &&
+        incomingItinerary != oldWidget.externalItinerary &&
+        incomingItinerary != _itinerary) {
+      setState(() {
+        _itinerary = incomingItinerary;
+        _reopenedSnapshot = null;
+        _itineraryRevision += 1;
+        _justSavedOffline = false;
+        _selectedDestinationId = incomingItinerary.destinationId;
         _errorMessage = null;
       });
     }
@@ -555,6 +588,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
+              key: ValueKey('destination-dropdown-$_selectedDestinationId'),
               initialValue: _selectedDestinationId,
               isExpanded: true,
               decoration: const InputDecoration(
@@ -622,6 +656,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                   onChanged: (value) {
                     if (value != null) {
                       setState(() => _selectedDays = value);
+                      _notifyPlanningConfigChanged();
                     }
                   },
                 ),
@@ -645,6 +680,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
               onSelectionChanged: (selection) {
                 if (selection.isNotEmpty) {
                   setState(() => _selectedBudgetMode = selection.first);
+                  _notifyPlanningConfigChanged();
                 }
               },
             ),
@@ -672,6 +708,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                         _selectedPreferences.remove(entry.key);
                       }
                     });
+                    _notifyPlanningConfigChanged();
                   },
                 );
               }).toList(),
@@ -691,12 +728,14 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                       Wrap(
                         spacing: 8,
                         runSpacing: 4,
-                        children: _radiusOptions.map((entry) {
+                        children: kPostgisRadiusOptions.map((option) {
                           return ChoiceChip(
-                            label: Text(entry.$2),
-                            selected: _selectedRadiusKm == entry.$1,
+                            label: Text(option.label),
+                            selected: _selectedRadiusKm == option.radiusKm,
                             onSelected: (_) {
-                              setState(() => _selectedRadiusKm = entry.$1);
+                              setState(
+                                () => _selectedRadiusKm = option.radiusKm,
+                              );
                             },
                           );
                         }).toList(),
@@ -707,18 +746,17 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                       Wrap(
                         spacing: 8,
                         runSpacing: 4,
-                        children: _placeTypeLabels.entries.map((entry) {
-                          final selected =
-                              _selectedPlaceTypes.contains(entry.key);
+                        children: PlaceType.values.map((type) {
+                          final selected = _selectedPlaceTypes.contains(type);
                           return FilterChip(
-                            label: Text(entry.value),
+                            label: Text(type.displayLabel),
                             selected: selected,
                             onSelected: (isSelected) {
                               setState(() {
                                 if (isSelected) {
-                                  _selectedPlaceTypes.add(entry.key);
+                                  _selectedPlaceTypes.add(type);
                                 } else {
-                                  _selectedPlaceTypes.remove(entry.key);
+                                  _selectedPlaceTypes.remove(type);
                                 }
                               });
                             },

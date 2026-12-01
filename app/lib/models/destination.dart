@@ -1,5 +1,16 @@
 import 'package:travelapp/models/itinerary.dart';
 
+/// Compact identity for cross-tab `Place` targeting (e.g. `Khám phá` -> `Video`).
+class PlaceTarget {
+  const PlaceTarget({
+    required this.placeId,
+    required this.placeName,
+  });
+
+  final String placeId;
+  final String placeName;
+}
+
 class DestinationSummary {
   const DestinationSummary({
     required this.destinationId,

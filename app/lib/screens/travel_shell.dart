@@ -2,18 +2,18 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:travelapp/models/destination.dart';
 import 'package:travelapp/models/itinerary.dart';
+import 'package:travelapp/screens/explore_tab_screen.dart';
 import 'package:travelapp/screens/itinerary_planner_screen.dart';
+import 'package:travelapp/screens/map_tab_screen.dart';
 import 'package:travelapp/screens/saved_itineraries_screen.dart';
 import 'package:travelapp/services/favorite_places_store.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
 import 'package:travelapp/services/itinerary_snapshot_store.dart';
 import 'package:travelapp/services/review_video_controller.dart';
-import 'package:travelapp/widgets/itinerary_route_map.dart';
 import 'package:travelapp/widgets/liquid_glass.dart';
 import 'package:travelapp/widgets/liquid_glass_bottom_bar.dart';
 import 'package:travelapp/widgets/lottie_state_view.dart';
 import 'package:travelapp/widgets/review_video_feed.dart';
-import 'package:travelapp/widgets/staggered_entrance.dart';
 
 /// 5-tab stateful Liquid Glass shell preserving tab state across switches.
 class TravelShell extends StatefulWidget {
@@ -45,6 +45,10 @@ class _TravelShellState extends State<TravelShell> {
   String _activeDestinationId = 'da-lat';
   List<DestinationSummary> _destinations =
       ItineraryPlannerScreen.defaultDestinations;
+  PlanningConfig _planningConfig = const PlanningConfig();
+  PlaceSummary? _focusedMapPlace;
+  int _mapFocusVersion = 0;
+  PlaceTarget? _videoTargetPlace;
   int _savedCount = 0;
   int _savedRefreshVersion = 0;
   Set<String> _favoritePlaceIds = const {};
@@ -64,6 +68,21 @@ class _TravelShellState extends State<TravelShell> {
       (widget.apiClient is PlaceReviewsApiClient
           ? widget.apiClient as PlaceReviewsApiClient
           : null);
+
+  DestinationsApiClient? get _destinationsClient =>
+      widget.destinationsApiClient ??
+      (widget.apiClient is DestinationsApiClient
+          ? widget.apiClient as DestinationsApiClient
+          : null);
+
+  DestinationSummary get _activeDestination {
+    for (final dest in _destinations) {
+      if (dest.destinationId == _activeDestinationId) {
+        return dest;
+      }
+    }
+    return _destinations.first;
+  }
 
   @override
   void initState() {
@@ -114,8 +133,40 @@ class _TravelShellState extends State<TravelShell> {
       _externalSnapshot = snapshot;
       _activeItinerary = snapshot.itinerary;
       _activeDestinationId = snapshot.itinerary.destinationId;
+      _focusedMapPlace = null;
+      _videoTargetPlace = null;
       _selectedTab = TravelTab.home;
     });
+  }
+
+  void _handleOpenPlaceVideo(PlaceTarget target) {
+    setState(() {
+      _videoTargetPlace = target;
+      _selectedTab = TravelTab.video;
+    });
+  }
+
+  void _mergeDestinations(List<DestinationSummary> incoming) {
+    if (incoming.isEmpty) return;
+    final byId = <String, DestinationSummary>{
+      for (final d in _destinations) d.destinationId: d,
+    };
+    for (final d in incoming) {
+      byId[d.destinationId] = d;
+    }
+    final ordered = <DestinationSummary>[];
+    final seen = <String>{};
+    for (final d in incoming) {
+      if (seen.add(d.destinationId)) {
+        ordered.add(byId[d.destinationId]!);
+      }
+    }
+    for (final d in _destinations) {
+      if (seen.add(d.destinationId)) {
+        ordered.add(d);
+      }
+    }
+    _destinations = ordered;
   }
 
   @override
@@ -139,20 +190,30 @@ class _TravelShellState extends State<TravelShell> {
                 showSavedActionInAppBar: false,
                 embeddedInShell: true,
                 externalSnapshot: _externalSnapshot,
+                externalItinerary: _activeItinerary,
                 externalDestinationId: _activeDestinationId,
+                externalDestinations: _destinations,
                 onItineraryChanged: (itinerary) {
                   setState(() {
                     _activeItinerary = itinerary;
+                    _videoTargetPlace = null;
                     if (itinerary != null) {
                       _activeDestinationId = itinerary.destinationId;
                     }
                   });
                 },
                 onDestinationChanged: (destinationId) {
-                  setState(() => _activeDestinationId = destinationId);
+                  setState(() {
+                    _activeDestinationId = destinationId;
+                    _focusedMapPlace = null;
+                    _videoTargetPlace = null;
+                  });
                 },
                 onDestinationsLoaded: (destinations) {
-                  setState(() => _destinations = destinations);
+                  setState(() => _mergeDestinations(destinations));
+                },
+                onPlanningConfigChanged: (config) {
+                  setState(() => _planningConfig = config);
                 },
                 onSnapshotsChanged: () {
                   _refreshSavedCounts();
@@ -166,8 +227,22 @@ class _TravelShellState extends State<TravelShell> {
             ),
             TickerMode(
               enabled: _selectedTab == TravelTab.map,
-              child: _ShellMapTab(
+              child: MapTabScreen(
+                isActive: _selectedTab == TravelTab.map,
+                activeDestination: _activeDestination,
                 activeItinerary: _activeItinerary,
+                apiClient: widget.apiClient,
+                destinationsApiClient: _destinationsClient,
+                focusedPlace: _focusedMapPlace,
+                focusRequestVersion: _mapFocusVersion,
+                planningConfig: _planningConfig,
+                onItineraryGenerated: (itinerary) {
+                  setState(() {
+                    _activeItinerary = itinerary;
+                    _activeDestinationId = itinerary.destinationId;
+                    _videoTargetPlace = null;
+                  });
+                },
                 onGoHome: () => _selectTab(TravelTab.home),
               ),
             ),
@@ -176,6 +251,7 @@ class _TravelShellState extends State<TravelShell> {
               child: _ShellVideoTab(
                 isActive: _selectedTab == TravelTab.video,
                 activeItinerary: _activeItinerary,
+                targetPlace: _videoTargetPlace,
                 reviewsApiClient: _reviewsClient,
                 videoControllerFactory: widget.videoControllerFactory,
                 onGoHome: () => _selectTab(TravelTab.home),
@@ -183,15 +259,30 @@ class _TravelShellState extends State<TravelShell> {
             ),
             TickerMode(
               enabled: _selectedTab == TravelTab.explore,
-              child: _ShellExploreTab(
-                destinations: _destinations,
+              child: ExploreTabScreen(
+                isActive: _selectedTab == TravelTab.explore,
                 activeDestinationId: _activeDestinationId,
+                fallbackDestinations: _destinations,
+                destinationsApiClient: _destinationsClient,
+                onDestinationsLoaded: (destinations) {
+                  setState(() => _mergeDestinations(destinations));
+                },
                 onSelectDestination: (destinationId) {
                   setState(() {
                     _activeDestinationId = destinationId;
-                    _selectedTab = TravelTab.home;
+                    _focusedMapPlace = null;
+                    _videoTargetPlace = null;
                   });
                 },
+                onFocusPlaceOnMap: (destinationId, place) {
+                  setState(() {
+                    _activeDestinationId = destinationId;
+                    _focusedMapPlace = place;
+                    _mapFocusVersion += 1;
+                    _selectedTab = TravelTab.map;
+                  });
+                },
+                onOpenPlaceVideo: _handleOpenPlaceVideo,
               ),
             ),
             TickerMode(
@@ -224,55 +315,11 @@ class _TravelShellState extends State<TravelShell> {
   }
 }
 
-class _ShellMapTab extends StatelessWidget {
-  const _ShellMapTab({
-    required this.activeItinerary,
-    required this.onGoHome,
-  });
-
-  final Itinerary? activeItinerary;
-  final VoidCallback onGoHome;
-
-  @override
-  Widget build(BuildContext context) {
-    final itinerary = activeItinerary;
-    final title = itinerary == null
-        ? 'Bản đồ Itinerary'
-        : 'Bản đồ • ${itinerary.destinationName}';
-
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(title: Text(title)),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: itinerary != null
-            ? SingleChildScrollView(
-                child: ItineraryRouteMap(itinerary: itinerary),
-              )
-            : Center(
-                child: GlassSurface(
-                  child: LottieStateView(
-                    state: LottieVisualState.empty,
-                    title: 'Chưa có lộ trình trên Bản đồ',
-                    subtitle:
-                        'Tạo hoặc mở một Itinerary ở Trang chủ để xem các điểm dừng theo thứ tự.',
-                    action: FilledButton.icon(
-                      onPressed: onGoHome,
-                      icon: const Icon(Icons.home_outlined),
-                      label: const Text('Về Trang chủ'),
-                    ),
-                  ),
-                ),
-              ),
-      ),
-    );
-  }
-}
-
 class _ShellVideoTab extends StatelessWidget {
   const _ShellVideoTab({
     required this.isActive,
     required this.activeItinerary,
+    required this.targetPlace,
     required this.reviewsApiClient,
     required this.videoControllerFactory,
     required this.onGoHome,
@@ -280,34 +327,49 @@ class _ShellVideoTab extends StatelessWidget {
 
   final bool isActive;
   final Itinerary? activeItinerary;
+  final PlaceTarget? targetPlace;
   final PlaceReviewsApiClient? reviewsApiClient;
   final ReviewVideoControllerFactory? videoControllerFactory;
   final VoidCallback onGoHome;
 
-  ItineraryItem? _firstPlaceItem(Itinerary? itinerary) {
+  PlaceTarget? _resolvePlaceTarget() {
+    if (targetPlace != null) return targetPlace;
+    final itinerary = activeItinerary;
     if (itinerary == null) return null;
     for (final day in itinerary.days) {
       for (final item in day.items) {
-        if (item.reviewSummary != null) return item;
+        if (item.reviewSummary != null) {
+          return PlaceTarget(placeId: item.placeId, placeName: item.name);
+        }
       }
     }
     for (final day in itinerary.days) {
-      if (day.items.isNotEmpty) return day.items.first;
+      if (day.items.isNotEmpty) {
+        final item = day.items.first;
+        return PlaceTarget(placeId: item.placeId, placeName: item.name);
+      }
     }
     return null;
   }
 
   @override
   Widget build(BuildContext context) {
-    final placeItem = _firstPlaceItem(activeItinerary);
+    final target = _resolvePlaceTarget();
     final client = reviewsApiClient;
 
-    if (isActive && placeItem != null && client != null) {
-      return ReviewVideoFeed(
-        placeId: placeItem.placeId,
-        placeName: placeItem.name,
-        reviewsApiClient: client,
-        controllerFactory: videoControllerFactory,
+    if (isActive && target != null && client != null) {
+      return Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          title: Text('Video Review • ${target.placeName}'),
+        ),
+        body: ReviewVideoFeed(
+          key: ValueKey('shell-video-${target.placeId}'),
+          placeId: target.placeId,
+          placeName: target.placeName,
+          reviewsApiClient: client,
+          controllerFactory: videoControllerFactory,
+        ),
       );
     }
 
@@ -332,77 +394,6 @@ class _ShellVideoTab extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _ShellExploreTab extends StatelessWidget {
-  const _ShellExploreTab({
-    required this.destinations,
-    required this.activeDestinationId,
-    required this.onSelectDestination,
-  });
-
-  final List<DestinationSummary> destinations;
-  final String activeDestinationId;
-  final ValueChanged<String> onSelectDestination;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(title: const Text('Khám phá Destination')),
-      body: destinations.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: GlassSurface(
-                  child: LottieStateView(
-                    state: LottieVisualState.empty,
-                    title: 'Danh sách Destination khả dụng offline',
-                    subtitle:
-                        'Kết nối mạng để tải thêm Destination và Place đã lập chỉ mục trên toàn Việt Nam.',
-                  ),
-                ),
-              ),
-            )
-          : ListView.separated(
-              padding: const EdgeInsets.all(16),
-              itemCount: destinations.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, index) {
-                final dest = destinations[index];
-                final isSelected = dest.destinationId == activeDestinationId;
-                return StaggeredEntrance(
-                  index: index,
-                  child: GlassSurface(
-                    padding: const EdgeInsets.all(12),
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        isSelected
-                            ? Icons.check_circle_rounded
-                            : Icons.place_outlined,
-                        color: isSelected
-                            ? theme.colorScheme.secondary
-                            : theme.colorScheme.tertiary,
-                      ),
-                      title: Text(dest.name),
-                      subtitle: Text(
-                        '${dest.province} • ${dest.placeCount} Place',
-                      ),
-                      trailing: TextButton(
-                        onPressed: () =>
-                            onSelectDestination(dest.destinationId),
-                        child: const Text('Chọn'),
-                      ),
-                      onTap: () => onSelectDestination(dest.destinationId),
-                    ),
-                  ),
-                );
-              },
-            ),
     );
   }
 }

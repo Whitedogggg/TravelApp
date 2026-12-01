@@ -2,11 +2,18 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:travelapp/models/itinerary.dart';
+import 'package:travelapp/widgets/liquid_glass.dart';
+import 'package:travelapp/widgets/map_canvas_projection.dart';
 
 class ItineraryRouteMap extends StatefulWidget {
-  const ItineraryRouteMap({super.key, required this.itinerary});
+  const ItineraryRouteMap({
+    super.key,
+    required this.itinerary,
+    this.focusedPlaceId,
+  });
 
   final Itinerary itinerary;
+  final String? focusedPlaceId;
 
   @override
   State<ItineraryRouteMap> createState() => _ItineraryRouteMapState();
@@ -40,6 +47,37 @@ class _ItineraryRouteMapState extends State<ItineraryRouteMap> {
   int? _selectedDayNumber;
   String? _selectedMarkerKey;
 
+  @override
+  void initState() {
+    super.initState();
+    _syncFocusedPlace(widget.focusedPlaceId);
+  }
+
+  @override
+  void didUpdateWidget(covariant ItineraryRouteMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.focusedPlaceId != oldWidget.focusedPlaceId ||
+        widget.itinerary != oldWidget.itinerary) {
+      _syncFocusedPlace(widget.focusedPlaceId);
+    }
+  }
+
+  void _syncFocusedPlace(String? placeId) {
+    if (placeId == null) return;
+    for (final day in widget.itinerary.days) {
+      for (final item in day.items) {
+        if (item.placeId == placeId) {
+          _selectedMarkerKey = 'd${day.dayNumber}-o${item.order}';
+          if (_selectedDayNumber != null &&
+              _selectedDayNumber != day.dayNumber) {
+            _selectedDayNumber = null;
+          }
+          return;
+        }
+      }
+    }
+  }
+
   List<ItineraryDay> get _visibleDays {
     if (_selectedDayNumber == null) {
       return widget.itinerary.days;
@@ -62,44 +100,18 @@ class _ItineraryRouteMapState extends State<ItineraryRouteMap> {
       return const [];
     }
 
-    var minLat = allItems.first.$2.lat;
-    var maxLat = allItems.first.$2.lat;
-    var minLng = allItems.first.$2.lng;
-    var maxLng = allItems.first.$2.lng;
-
-    for (final entry in allItems) {
-      minLat = math.min(minLat, entry.$2.lat);
-      maxLat = math.max(maxLat, entry.$2.lat);
-      minLng = math.min(minLng, entry.$2.lng);
-      maxLng = math.max(maxLng, entry.$2.lng);
-    }
-
-    const minSpan = 0.004;
-    if ((maxLat - minLat).abs() < minSpan) {
-      minLat -= minSpan / 2;
-      maxLat += minSpan / 2;
-    }
-    if ((maxLng - minLng).abs() < minSpan) {
-      minLng -= minSpan / 2;
-      maxLng += minSpan / 2;
-    }
-
-    const padding = 32.0;
-    final usableWidth = math.max(1.0, canvasSize.width - padding * 2);
-    final usableHeight = math.max(1.0, canvasSize.height - padding * 2);
-    final latSpan = maxLat - minLat;
-    final lngSpan = maxLng - minLng;
+    final offsets = projectGeoCoordinates(
+      allItems.map((entry) => (entry.$2.lat, entry.$2.lng)).toList(),
+      canvasSize,
+    );
 
     return [
-      for (final entry in allItems)
+      for (var i = 0; i < allItems.length; i++)
         _ProjectedStop(
-          dayNumber: entry.$1,
-          item: entry.$2,
-          color: _colorForDay(entry.$1),
-          offset: Offset(
-            padding + ((entry.$2.lng - minLng) / lngSpan) * usableWidth,
-            padding + ((maxLat - entry.$2.lat) / latSpan) * usableHeight,
-          ),
+          dayNumber: allItems[i].$1,
+          item: allItems[i].$2,
+          color: _colorForDay(allItems[i].$1),
+          offset: offsets[i],
         ),
     ];
   }
@@ -121,175 +133,147 @@ class _ItineraryRouteMapState extends State<ItineraryRouteMap> {
     final theme = Theme.of(context);
     final days = widget.itinerary.days;
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: double.infinity,
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  Text(
-                    'Bản đồ thứ tự Place',
-                    style: theme.textTheme.titleMedium,
-                  ),
-                  Text(
-                    'Toạ độ DB (ngoại tuyến)',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
+    return GlassSurface(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 8,
               runSpacing: 4,
               children: [
+                Text(
+                  'Bản đồ thứ tự Place',
+                  style: theme.textTheme.titleMedium,
+                ),
+                Text(
+                  'Toạ độ DB (ngoại tuyến)',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              ChoiceChip(
+                label: const Text('Tất cả'),
+                selected: _selectedDayNumber == null,
+                onSelected: (_) {
+                  setState(() {
+                    _selectedDayNumber = null;
+                    _selectedMarkerKey = null;
+                  });
+                },
+              ),
+              for (final day in days)
                 ChoiceChip(
-                  label: const Text('Tất cả'),
-                  selected: _selectedDayNumber == null,
+                  label: Text('Ngày ${day.dayNumber} (${day.items.length} Place)'),
+                  selected: _selectedDayNumber == day.dayNumber,
                   onSelected: (_) {
                     setState(() {
-                      _selectedDayNumber = null;
+                      _selectedDayNumber = day.dayNumber;
                       _selectedMarkerKey = null;
                     });
                   },
                 ),
-                for (final day in days)
-                  ChoiceChip(
-                    label: Text('Ngày ${day.dayNumber} (${day.items.length} Place)'),
-                    selected: _selectedDayNumber == day.dayNumber,
-                    onSelected: (_) {
-                      setState(() {
-                        _selectedDayNumber = day.dayNumber;
-                        _selectedMarkerKey = null;
-                      });
-                    },
-                  ),
-              ],
+            ],
+          ),
+          const SizedBox(height: 10),
+          MapCanvasBox(
+            canvasKey: const Key('itinerary-route-map-canvas'),
+            painterBuilder: (canvasSize, gridColor) => _ItineraryPathPainter(
+              stops: _projectStops(canvasSize),
+              gridColor: gridColor,
             ),
-            const SizedBox(height: 10),
-            Container(
-              height: 240,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: theme.colorScheme.outlineVariant,
-                ),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final canvasSize = Size(
-                    constraints.maxWidth,
-                    constraints.maxHeight,
-                  );
-                  final projectedStops = _projectStops(canvasSize);
-                  final selectedStop = _resolveSelectedStop(projectedStops);
-
-                  return InteractiveViewer(
-                    minScale: 0.8,
-                    maxScale: 4.0,
-                    child: SizedBox(
-                      width: canvasSize.width,
-                      height: canvasSize.height,
-                      child: Stack(
-                        children: [
-                          CustomPaint(
-                            key: const Key('itinerary-route-map-canvas'),
-                            size: canvasSize,
-                            painter: _ItineraryPathPainter(
-                              stops: projectedStops,
-                              gridColor: theme.colorScheme.outlineVariant
-                                  .withValues(alpha: 0.35),
-                            ),
+            markersBuilder: (canvasSize) {
+              final projectedStops = _projectStops(canvasSize);
+              final selectedStop = _resolveSelectedStop(projectedStops);
+              return [
+                for (final stop in projectedStops)
+                  Positioned(
+                    left: stop.offset.dx - 15,
+                    top: stop.offset.dy - 15,
+                    child: GestureDetector(
+                      key: Key('map-marker-${stop.markerKey}'),
+                      onTap: () {
+                        setState(() {
+                          _selectedMarkerKey = stop.markerKey;
+                        });
+                      },
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: stop.color,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: selectedStop?.markerKey == stop.markerKey ||
+                                    widget.focusedPlaceId == stop.item.placeId
+                                ? Colors.amberAccent
+                                : Colors.white,
+                            width: selectedStop?.markerKey == stop.markerKey ||
+                                    widget.focusedPlaceId == stop.item.placeId
+                                ? 3
+                                : 2,
                           ),
-                          for (final stop in projectedStops)
-                            Positioned(
-                              left: stop.offset.dx - 15,
-                              top: stop.offset.dy - 15,
-                              child: GestureDetector(
-                                key: Key('map-marker-${stop.markerKey}'),
-                                onTap: () {
-                                  setState(() {
-                                    _selectedMarkerKey = stop.markerKey;
-                                  });
-                                },
-                                child: Container(
-                                  width: 30,
-                                  height: 30,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: stop.color,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color:
-                                          selectedStop?.markerKey ==
-                                              stop.markerKey
-                                          ? Colors.amberAccent
-                                          : Colors.white,
-                                      width:
-                                          selectedStop?.markerKey ==
-                                              stop.markerKey
-                                          ? 3
-                                          : 2,
-                                    ),
-                                    boxShadow: const [
-                                      BoxShadow(
-                                        color: Colors.black26,
-                                        blurRadius: 3,
-                                        offset: Offset(0, 1),
-                                      ),
-                                    ],
-                                  ),
-                                  child: Text(
-                                    '${stop.item.order}',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                              ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: widget.focusedPlaceId == stop.item.placeId
+                                  ? theme.colorScheme.secondary
+                                      .withValues(alpha: 0.55)
+                                  : Colors.black26,
+                              blurRadius:
+                                  widget.focusedPlaceId == stop.item.placeId
+                                      ? 8
+                                      : 3,
+                              offset: const Offset(0, 1),
                             ),
-                        ],
+                          ],
+                        ),
+                        child: Text(
+                          '${stop.item.order}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                       ),
                     ),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 10),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final projected = _projectStops(Size(constraints.maxWidth, 240));
-                if (projected.isEmpty) {
-                  return const Text('Không có Place nào trong bộ lọc đã chọn.');
-                }
-                final selected = _resolveSelectedStop(projected);
-                if (selected == null) {
-                  return Text(
-                    'Chạm vào số thứ tự trên bản đồ để xem chi tiết Place.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  );
-                }
-                return _buildInspectorCard(context, selected);
-              },
-            ),
-          ],
-        ),
+                  ),
+              ];
+            },
+          ),
+          const SizedBox(height: 10),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final projected = _projectStops(Size(constraints.maxWidth, 240));
+              if (projected.isEmpty) {
+                return const Text('Không có Place nào trong bộ lọc đã chọn.');
+              }
+              final selected = _resolveSelectedStop(projected);
+              if (selected == null) {
+                return Text(
+                  'Chạm vào số thứ tự trên bản đồ để xem chi tiết Place.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                );
+              }
+              return _buildInspectorCard(context, selected);
+            },
+          ),
+        ],
       ),
     );
   }
@@ -339,17 +323,7 @@ class _ItineraryPathPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final gridPaint = Paint()
-      ..color = gridColor
-      ..strokeWidth = 1.0;
-
-    const gridSteps = 4;
-    for (var i = 1; i < gridSteps; i++) {
-      final dx = (size.width / gridSteps) * i;
-      final dy = (size.height / gridSteps) * i;
-      canvas.drawLine(Offset(dx, 0), Offset(dx, size.height), gridPaint);
-      canvas.drawLine(Offset(0, dy), Offset(size.width, dy), gridPaint);
-    }
+    paintMapGrid(canvas, size, gridColor);
 
     final stopsByDay = <int, List<_ProjectedStop>>{};
     for (final stop in stops) {

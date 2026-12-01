@@ -34,16 +34,30 @@ enum BudgetTier {
 }
 
 enum PlaceType {
-  eating('eating'),
-  sightseeing('sightseeing'),
-  lodging('lodging'),
-  cafe('cafe');
+  eating('eating', 'Ăn uống'),
+  sightseeing('sightseeing', 'Tham quan'),
+  lodging('lodging', 'Lưu trú'),
+  cafe('cafe', 'Cà phê');
 
-  const PlaceType(this.wireValue);
+  const PlaceType(this.wireValue, this.displayLabel);
   final String wireValue;
+  final String displayLabel;
 
   static PlaceType fromWire(String raw) =>
       _parseWireEnum(PlaceType.values, (t) => t.wireValue, raw, 'PlaceType');
+}
+
+/// Bundled `Traveler` planning parameters shared across `Trang chủ` and `Bản đồ`.
+class PlanningConfig {
+  const PlanningConfig({
+    this.days = 2,
+    this.budgetMode = BudgetMode.saving,
+    this.preferences = const ['good_food'],
+  });
+
+  final int days;
+  final BudgetMode budgetMode;
+  final List<String> preferences;
 }
 
 enum TimeSlot {

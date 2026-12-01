@@ -250,10 +250,13 @@ class _TravelShellState extends State<TravelShell> {
               enabled: _selectedTab == TravelTab.video,
               child: _ShellVideoTab(
                 isActive: _selectedTab == TravelTab.video,
-                activeItinerary: _activeItinerary,
+                activeDestination: _activeDestination,
                 targetPlace: _videoTargetPlace,
                 reviewsApiClient: _reviewsClient,
                 videoControllerFactory: widget.videoControllerFactory,
+                onClearTargetPlace: () {
+                  setState(() => _videoTargetPlace = null);
+                },
                 onGoHome: () => _selectTab(TravelTab.home),
               ),
             ),
@@ -318,55 +321,42 @@ class _TravelShellState extends State<TravelShell> {
 class _ShellVideoTab extends StatelessWidget {
   const _ShellVideoTab({
     required this.isActive,
-    required this.activeItinerary,
+    required this.activeDestination,
     required this.targetPlace,
     required this.reviewsApiClient,
     required this.videoControllerFactory,
+    required this.onClearTargetPlace,
     required this.onGoHome,
   });
 
   final bool isActive;
-  final Itinerary? activeItinerary;
+  final DestinationSummary activeDestination;
   final PlaceTarget? targetPlace;
   final PlaceReviewsApiClient? reviewsApiClient;
   final ReviewVideoControllerFactory? videoControllerFactory;
+  final VoidCallback onClearTargetPlace;
   final VoidCallback onGoHome;
-
-  PlaceTarget? _resolvePlaceTarget() {
-    if (targetPlace != null) return targetPlace;
-    final itinerary = activeItinerary;
-    if (itinerary == null) return null;
-    for (final day in itinerary.days) {
-      for (final item in day.items) {
-        if (item.reviewSummary != null) {
-          return PlaceTarget(placeId: item.placeId, placeName: item.name);
-        }
-      }
-    }
-    for (final day in itinerary.days) {
-      if (day.items.isNotEmpty) {
-        final item = day.items.first;
-        return PlaceTarget(placeId: item.placeId, placeName: item.name);
-      }
-    }
-    return null;
-  }
 
   @override
   Widget build(BuildContext context) {
-    final target = _resolvePlaceTarget();
+    final target = targetPlace;
     final client = reviewsApiClient;
 
-    if (isActive && target != null && client != null) {
+    if (client != null) {
+      final headerTitle = target != null
+          ? 'Video Review • ${target.placeName}'
+          : 'Video Review • ${activeDestination.name}';
+
       return Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          title: Text('Video Review • ${target.placeName}'),
-        ),
+        appBar: AppBar(title: Text(headerTitle)),
         body: ReviewVideoFeed(
-          key: ValueKey('shell-video-${target.placeId}'),
-          placeId: target.placeId,
-          placeName: target.placeName,
+          isActive: isActive,
+          placeId: target?.placeId,
+          placeName: target?.placeName,
+          destinationId: activeDestination.destinationId,
+          destinationName: activeDestination.name,
+          onClearPlaceFilter: target != null ? onClearTargetPlace : null,
           reviewsApiClient: client,
           controllerFactory: videoControllerFactory,
         ),
@@ -384,7 +374,7 @@ class _ShellVideoTab extends StatelessWidget {
               state: LottieVisualState.empty,
               title: 'Video Review theo Destination',
               subtitle:
-                  'Tạo Itinerary ở Trang chủ để xem Review và link nguồn gốc của từng Place.',
+                  'Cần kết nối mạng với máy chủ Review để xem feed Video theo Destination.',
               action: FilledButton.icon(
                 onPressed: onGoHome,
                 icon: const Icon(Icons.play_arrow_rounded),

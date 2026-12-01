@@ -126,6 +126,21 @@ class _FakeMapExploreApiClient
           items: const [],
         );
   }
+
+  @override
+  Future<DestinationReviewsPage> fetchDestinationReviews(
+    String destinationId, {
+    int offset = 0,
+    int limit = 5,
+  }) async {
+    return DestinationReviewsPage(
+      destinationId: destinationId,
+      totalCount: 0,
+      hasMore: false,
+      requiresNetwork: true,
+      items: const [],
+    );
+  }
 }
 
 _FakeMapExploreApiClient _buildFakeClient() {

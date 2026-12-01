@@ -15,11 +15,15 @@ abstract class ReviewVideoSurfaceController extends ChangeNotifier {
   ReviewVideoPlaybackState get state;
   String? get errorMessage;
   bool get isPlaying;
+  bool get isMuted;
+  double get progress;
   bool get isDisposed;
 
   Future<void> initialize();
   Future<void> play();
   Future<void> pause();
+  Future<void> setMuted(bool muted);
+  Future<void> toggleMute() => setMuted(!isMuted);
   Widget buildVideoSurface(BuildContext context);
 }
 
@@ -46,6 +50,7 @@ class VideoPlayerSurfaceController extends ReviewVideoSurfaceController {
   VideoPlayerController? _player;
   ReviewVideoPlaybackState _state = ReviewVideoPlaybackState.idle;
   String? _errorMessage;
+  bool _isMuted = false;
   bool _isDisposed = false;
 
   @override
@@ -58,7 +63,25 @@ class VideoPlayerSurfaceController extends ReviewVideoSurfaceController {
   bool get isPlaying => _player?.value.isPlaying ?? false;
 
   @override
+  bool get isMuted => _isMuted;
+
+  @override
+  double get progress {
+    final player = _player;
+    if (player == null || !player.value.isInitialized) return 0.0;
+    final durationMs = player.value.duration.inMilliseconds;
+    if (durationMs <= 0) return 0.0;
+    return (player.value.position.inMilliseconds / durationMs).clamp(0.0, 1.0);
+  }
+
+  @override
   bool get isDisposed => _isDisposed;
+
+  void _onPlayerValueChanged() {
+    if (!_isDisposed) {
+      notifyListeners();
+    }
+  }
 
   bool get _isPlatformSupported {
     if (kIsWeb) return true;
@@ -97,6 +120,8 @@ class VideoPlayerSurfaceController extends ReviewVideoSurfaceController {
         return;
       }
       await controller.setLooping(true);
+      await controller.setVolume(_isMuted ? 0.0 : 1.0);
+      controller.addListener(_onPlayerValueChanged);
       await controller.play();
       _state = ReviewVideoPlaybackState.ready;
       notifyListeners();
@@ -140,6 +165,18 @@ class VideoPlayerSurfaceController extends ReviewVideoSurfaceController {
   }
 
   @override
+  Future<void> setMuted(bool muted) async {
+    _isMuted = muted;
+    final player = _player;
+    if (!_isDisposed && player != null && player.value.isInitialized) {
+      await player.setVolume(muted ? 0.0 : 1.0);
+    }
+    if (!_isDisposed) {
+      notifyListeners();
+    }
+  }
+
+  @override
   Widget buildVideoSurface(BuildContext context) {
     final player = _player;
     if (player == null || !player.value.isInitialized) {
@@ -147,30 +184,10 @@ class VideoPlayerSurfaceController extends ReviewVideoSurfaceController {
     }
 
     final ratio = player.value.aspectRatio > 0 ? player.value.aspectRatio : 9 / 16;
-    return GestureDetector(
-      onTap: () {
-        if (player.value.isPlaying) {
-          pause();
-        } else {
-          play();
-        }
-      },
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Center(
-            child: AspectRatio(
-              aspectRatio: ratio,
-              child: VideoPlayer(player),
-            ),
-          ),
-          if (!player.value.isPlaying)
-            const Icon(
-              Icons.play_arrow_rounded,
-              size: 56,
-              color: Colors.white70,
-            ),
-        ],
+    return Center(
+      child: AspectRatio(
+        aspectRatio: ratio,
+        child: VideoPlayer(player),
       ),
     );
   }
@@ -180,6 +197,7 @@ class VideoPlayerSurfaceController extends ReviewVideoSurfaceController {
     _isDisposed = true;
     final player = _player;
     _player = null;
+    player?.removeListener(_onPlayerValueChanged);
     player?.dispose();
     super.dispose();
   }

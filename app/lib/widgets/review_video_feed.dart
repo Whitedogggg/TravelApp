@@ -3,23 +3,34 @@ import 'package:travelapp/models/itinerary.dart';
 import 'package:travelapp/models/review_feed.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
 import 'package:travelapp/services/review_video_controller.dart';
+import 'package:travelapp/widgets/liquid_glass.dart';
+import 'package:travelapp/widgets/lottie_state_view.dart';
+import 'package:travelapp/widgets/place_summary_widgets.dart';
 import 'package:travelapp/widgets/source_link_helper.dart';
 
 class ReviewVideoFeed extends StatefulWidget {
   const ReviewVideoFeed({
     super.key,
-    required this.placeId,
-    required this.placeName,
+    this.placeId,
+    this.placeName,
+    this.destinationId,
+    this.destinationName,
     required this.reviewsApiClient,
     this.controllerFactory,
     this.pageSize = 5,
-  });
+    this.isActive = true,
+    this.onClearPlaceFilter,
+  }) : assert(placeId != null || destinationId != null);
 
-  final String placeId;
-  final String placeName;
+  final String? placeId;
+  final String? placeName;
+  final String? destinationId;
+  final String? destinationName;
   final PlaceReviewsApiClient reviewsApiClient;
   final ReviewVideoControllerFactory? controllerFactory;
   final int pageSize;
+  final bool isActive;
+  final VoidCallback? onClearPlaceFilter;
 
   @override
   State<ReviewVideoFeed> createState() => _ReviewVideoFeedState();
@@ -34,14 +45,26 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
   late final ReviewVideoControllerFactory _controllerFactory;
 
   final List<ReviewFeedItem> _items = [];
-  bool _isInitialLoading = true;
+  bool _hasRequestedInitial = false;
+  bool _isInitialLoading = false;
   bool _isLoadingMore = false;
   bool _hasMore = false;
   bool _requiresNetwork = true;
   int _totalCount = 0;
   int _activeIndex = 0;
+  int _loadGeneration = 0;
   String? _feedError;
+  String? _loadMoreError;
   ReviewVideoSurfaceController? _activeController;
+
+  bool get _isSinglePlaceMode => widget.placeId != null;
+
+  String get _emptySubjectLabel {
+    if (_isSinglePlaceMode) {
+      return widget.placeName ?? widget.placeId!;
+    }
+    return widget.destinationName ?? widget.destinationId!;
+  }
 
   @override
   void initState() {
@@ -49,7 +72,51 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
     _pageController = PageController();
     _controllerFactory =
         widget.controllerFactory ?? const DefaultReviewVideoControllerFactory();
-    _loadInitialPage();
+    if (widget.isActive) {
+      _loadInitialPage();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant ReviewVideoFeed oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final targetChanged = widget.placeId != oldWidget.placeId ||
+        widget.destinationId != oldWidget.destinationId;
+
+    if (targetChanged) {
+      _loadGeneration += 1;
+      _disposeActiveController();
+      setState(() {
+        _items.clear();
+        _hasRequestedInitial = false;
+        _isInitialLoading = false;
+        _isLoadingMore = false;
+        _hasMore = false;
+        _totalCount = 0;
+        _activeIndex = 0;
+        _feedError = null;
+        _loadMoreError = null;
+      });
+      if (_pageController.hasClients) {
+        _pageController.jumpToPage(0);
+      }
+      if (widget.isActive) {
+        _loadInitialPage();
+      }
+      return;
+    }
+
+    if (widget.isActive != oldWidget.isActive) {
+      if (widget.isActive) {
+        if (!_hasRequestedInitial || (_items.isEmpty && _feedError != null)) {
+          _loadInitialPage();
+        } else if (_items.isNotEmpty && _activeController == null) {
+          _activateControllerForIndex(_activeIndex);
+        }
+      } else {
+        _disposeActiveController();
+      }
+    }
   }
 
   @override
@@ -65,19 +132,47 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
     controller?.dispose();
   }
 
+  Future<({List<ReviewFeedItem> items, int totalCount, bool hasMore, bool requiresNetwork})>
+      _fetchPage({required int offset}) async {
+    if (_isSinglePlaceMode) {
+      final page = await widget.reviewsApiClient.fetchPlaceReviews(
+        widget.placeId!,
+        offset: offset,
+        limit: widget.pageSize,
+      );
+      return (
+        items: page.items,
+        totalCount: page.totalCount,
+        hasMore: page.hasMore,
+        requiresNetwork: page.requiresNetwork,
+      );
+    }
+
+    final page = await widget.reviewsApiClient.fetchDestinationReviews(
+      widget.destinationId!,
+      offset: offset,
+      limit: widget.pageSize,
+    );
+    return (
+      items: page.items,
+      totalCount: page.totalCount,
+      hasMore: page.hasMore,
+      requiresNetwork: page.requiresNetwork,
+    );
+  }
+
   Future<void> _loadInitialPage() async {
+    final generation = ++_loadGeneration;
+    _hasRequestedInitial = true;
     setState(() {
       _isInitialLoading = true;
       _feedError = null;
+      _loadMoreError = null;
     });
 
     try {
-      final page = await widget.reviewsApiClient.fetchPlaceReviews(
-        widget.placeId,
-        offset: 0,
-        limit: widget.pageSize,
-      );
-      if (!mounted) return;
+      final page = await _fetchPage(offset: 0);
+      if (!mounted || generation != _loadGeneration) return;
 
       setState(() {
         _items
@@ -90,11 +185,14 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
         _activeIndex = 0;
       });
 
-      if (_items.isNotEmpty) {
+      if (widget.isActive && _items.isNotEmpty) {
         _activateControllerForIndex(0);
       }
+      if (_hasMore && !_isLoadingMore && _items.length <= 1) {
+        _loadNextPage();
+      }
     } catch (err) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _isInitialLoading = false;
         _feedError = err.toString();
@@ -104,17 +202,15 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
 
   Future<void> _loadNextPage() async {
     if (_isLoadingMore || !_hasMore) return;
+    final generation = _loadGeneration;
     setState(() {
       _isLoadingMore = true;
+      _loadMoreError = null;
     });
 
     try {
-      final page = await widget.reviewsApiClient.fetchPlaceReviews(
-        widget.placeId,
-        offset: _items.length,
-        limit: widget.pageSize,
-      );
-      if (!mounted) return;
+      final page = await _fetchPage(offset: _items.length);
+      if (!mounted || generation != _loadGeneration) return;
 
       final existingIds = _items.map((item) => item.reviewId).toSet();
       final freshItems = page.items
@@ -128,16 +224,25 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
         _requiresNetwork = page.requiresNetwork;
         _isLoadingMore = false;
       });
-    } catch (_) {
-      if (!mounted) return;
+    } catch (err) {
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _isLoadingMore = false;
+        _loadMoreError = err.toString();
       });
     }
   }
 
+  void _maybePrefetchNextPage(int index) {
+    if (_hasMore &&
+        !_isLoadingMore &&
+        index >= _items.length - _prefetchThreshold) {
+      _loadNextPage();
+    }
+  }
+
   void _activateControllerForIndex(int index) {
-    if (index < 0 || index >= _items.length) return;
+    if (!widget.isActive || index < 0 || index >= _items.length) return;
     _disposeActiveController();
 
     final streamUrl = _items[index].videoStreamUrl?.trim();
@@ -158,63 +263,93 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
 
   void _onPageChanged(int index) {
     _activateControllerForIndex(index);
-
-    if (_hasMore &&
-        !_isLoadingMore &&
-        index >= _items.length - _prefetchThreshold) {
-      _loadNextPage();
-    }
+    _maybePrefetchNextPage(index);
   }
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    return Stack(
+      fit: StackFit.expand,
       children: [
-        if (_requiresNetwork) _buildNetworkBanner(context),
-        Expanded(child: _buildBody(context)),
+        _buildBody(context),
+        Positioned(
+          top: 8,
+          left: 12,
+          right: 12,
+          child: _buildTopOverlay(context),
+        ),
       ],
     );
   }
 
-  Widget _buildNetworkBanner(BuildContext context) {
+  Widget _buildTopOverlay(BuildContext context) {
     final theme = Theme.of(context);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      color: theme.colorScheme.secondaryContainer,
-      child: Row(
-        children: [
-          Icon(
-            Icons.wifi,
-            size: 16,
-            color: theme.colorScheme.onSecondaryContainer,
+    final showResetChip =
+        _isSinglePlaceMode && widget.onClearPlaceFilter != null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (_requiresNetwork)
+          GlassSurface(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            borderRadius: 14,
+            child: Row(
+              children: [
+                Icon(
+                  Icons.wifi,
+                  size: 16,
+                  color: theme.colorScheme.onSurface,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _networkDisclaimer,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.onSurface,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              _networkDisclaimer,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: theme.colorScheme.onSecondaryContainer,
-              ),
+        if (showResetChip) ...[
+          const SizedBox(height: 8),
+          LiquidGlassCapsule(
+            key: const Key('video-reset-destination-chip'),
+            onTap: widget.onClearPlaceFilter,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.filter_alt_off_rounded, size: 16),
+                const SizedBox(width: 6),
+                Text(
+                  'Toàn ${widget.destinationName ?? 'Destination'}',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
-      ),
+      ],
     );
   }
 
   Widget _buildBody(BuildContext context) {
     if (_isInitialLoading) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CircularProgressIndicator(),
-              SizedBox(height: 12),
-              Text('Đang tải Video Review...'),
-            ],
+          padding: const EdgeInsets.all(24),
+          child: GlassSurface(
+            child: const LottieStateView(
+              state: LottieVisualState.loading,
+              title: 'Đang tải Video Review...',
+              subtitle: 'Đang nạp Review có nguồn và attribution từ máy chủ.',
+            ),
           ),
         ),
       );
@@ -224,37 +359,39 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.wifi_off_rounded, size: 48),
-              const SizedBox(height: 12),
-              Text(
-                'Không thể tải Video Review — cần kết nối mạng',
-                style: Theme.of(context).textTheme.titleMedium,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                _feedError!,
-                style: Theme.of(context).textTheme.bodySmall,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Phạm vi offline chỉ hỗ trợ Itinerary đã lưu trên thiết bị; hãy kết nối mạng để tải video hoặc xem link nguồn trong Itinerary.',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: _loadInitialPage,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Thử lại'),
-              ),
-            ],
+          child: GlassSurface(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.wifi_off_rounded, size: 48),
+                const SizedBox(height: 12),
+                Text(
+                  'Không thể tải Video Review — cần kết nối mạng',
+                  style: Theme.of(context).textTheme.titleMedium,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  _feedError!,
+                  style: Theme.of(context).textTheme.bodySmall,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Phạm vi offline chỉ hỗ trợ Itinerary đã lưu trên thiết bị; hãy kết nối mạng để tải video hoặc xem link nguồn trong Itinerary.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: _loadInitialPage,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Thử lại'),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -264,16 +401,30 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Text(
-            'Chưa có Video Review cho ${widget.placeName}.',
-            style: Theme.of(context).textTheme.bodyMedium,
-            textAlign: TextAlign.center,
+          child: GlassSurface(
+            child: LottieStateView(
+              state: LottieVisualState.empty,
+              title: 'Chưa có Video Review cho $_emptySubjectLabel.',
+              subtitle: _isSinglePlaceMode && widget.onClearPlaceFilter != null
+                  ? 'Thử chuyển sang xem toàn Destination.'
+                  : null,
+              action: _isSinglePlaceMode && widget.onClearPlaceFilter != null
+                  ? FilledButton.icon(
+                      onPressed: widget.onClearPlaceFilter,
+                      icon: const Icon(Icons.explore_outlined),
+                      label: Text(
+                        'Xem toàn ${widget.destinationName ?? 'Destination'}',
+                      ),
+                    )
+                  : null,
+            ),
           ),
         ),
       );
     }
 
     return Stack(
+      fit: StackFit.expand,
       children: [
         PageView.builder(
           controller: _pageController,
@@ -289,28 +440,53 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
             left: 0,
             right: 0,
             bottom: 0,
-            child: LinearProgressIndicator(),
+            child: LinearProgressIndicator(minHeight: 2),
+          ),
+        if (_loadMoreError != null && _hasMore && !_isLoadingMore)
+          Positioned(
+            left: 14,
+            bottom: 4,
+            child: LiquidGlassCapsule(
+              onTap: _loadNextPage,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: const Text(
+                'Lỗi tải thêm • Thử lại',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+            ),
           ),
       ],
     );
+  }
+
+  String _formatPlaceMetadata(
+    ReviewFeedItem item, {
+    bool includeCoords = false,
+  }) {
+    final parts = <String>[
+      if (item.placeType != null) item.placeType!.displayLabel,
+      if (item.budgetTier != null) 'Tier: ${item.budgetTier!.wireValue}',
+      if (item.estCost != null)
+        'Ước tính tham khảo: ${formatPriceRange(item.estCost!, item.estCost!, 'VND')}',
+      if (includeCoords && item.lat != null && item.lng != null)
+        'Toạ độ DB: (${item.lat!.toStringAsFixed(4)}, ${item.lng!.toStringAsFixed(4)})',
+    ];
+    return parts.join(' • ');
   }
 
   Widget _buildPage(BuildContext context, int index, ReviewFeedItem item) {
     final hasDirectStream =
         item.videoStreamUrl != null && item.videoStreamUrl!.trim().isNotEmpty;
     final isActive = index == _activeIndex && _activeController != null;
-    final theme = Theme.of(context);
-    final isVerified =
-        item.verificationStatus == ReviewVerificationStatus.verified;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Stack(
+      fit: StackFit.expand,
       children: [
-        Expanded(
-          child: Container(
-            color: Colors.black,
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: const BoxDecoration(color: Color(0xFF050D1A)),
             child: !hasDirectStream
-                ? _buildExternalVideoPreview(context, item)
+                ? _buildRichStoryCard(context, item)
                 : isActive
                     ? _buildActiveVideoArea(context, _activeController!, item)
                     : const Center(
@@ -322,82 +498,160 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
                       ),
           ),
         ),
-        Material(
-          color: theme.colorScheme.surface,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Nguồn: ${item.attribution}',
-                        style: theme.textTheme.titleSmall,
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isVerified
-                            ? theme.colorScheme.primaryContainer
-                            : theme.colorScheme.tertiaryContainer,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        isVerified ? 'Đã kiểm chứng' : 'Chưa kiểm chứng',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: isVerified
-                              ? theme.colorScheme.onPrimaryContainer
-                              : theme.colorScheme.onTertiaryContainer,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '${index + 1}/$_totalCount',
-                      style: theme.textTheme.labelSmall,
-                    ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: IgnorePointer(
+            child: Container(
+              height: 280,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.transparent,
+                    Colors.black.withValues(alpha: 0.65),
+                    Colors.black.withValues(alpha: 0.88),
                   ],
+                  stops: const [0.0, 0.45, 1.0],
                 ),
-                if (item.cleanedSummary.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text(item.cleanedSummary, style: theme.textTheme.bodyMedium),
-                ],
-                if (item.highlightedFoods.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    'Món nổi bật: ${item.highlightedFoods.join(', ')}',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ],
-                if (item.costTips.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    'Tip chi phí: ${item.costTips.join(' • ')}',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ],
-                const SizedBox(height: 6),
-                InkWell(
-                  onTap: () => copySourceUrlWithFeedback(context, item.sourceUrl),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Text(
-                      item.sourceUrl,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.primary,
-                        decoration: TextDecoration.underline,
-                      ),
-                    ),
-                  ),
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          left: 14,
+          right: 84,
+          bottom: hasDirectStream ? 14 : 18,
+          child: _buildBottomInfoOverlay(context, index, item),
+        ),
+        Positioned(
+          right: 12,
+          bottom: hasDirectStream ? 18 : 22,
+          child: _buildActionRail(context, index, item, hasDirectStream, isActive),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBottomInfoOverlay(
+    BuildContext context,
+    int index,
+    ReviewFeedItem item,
+  ) {
+    final resolvedPlaceName = item.placeName ?? widget.placeName;
+    final placeMetaText = _formatPlaceMetadata(item);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (resolvedPlaceName != null) ...[
+          Text(
+            resolvedPlaceName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          if (placeMetaText.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              placeMetaText,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Color(0xFFBAE6FD),
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+          const SizedBox(height: 6),
+        ],
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Nguồn: ${item.attribution}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
                 ),
-              ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            VerificationStatusPill(status: item.verificationStatus),
+            const SizedBox(width: 8),
+            Text(
+              '${index + 1}/$_totalCount',
+              style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        if (item.cleanedSummary.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            item.cleanedSummary,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 13.5,
+              height: 1.3,
+            ),
+          ),
+        ],
+        if (item.highlightedFoods.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            'Món nổi bật: ${item.highlightedFoods.join(', ')}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Color(0xFFFFEDD5),
+              fontSize: 12,
+            ),
+          ),
+        ],
+        if (item.costTips.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            'Tip chi phí: ${item.costTips.join(' • ')}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: 12,
+            ),
+          ),
+        ],
+        const SizedBox(height: 6),
+        InkWell(
+          onTap: () => copySourceUrlWithFeedback(context, item.sourceUrl),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Text(
+              item.sourceUrl,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Color(0xFF7DD3FC),
+                fontSize: 12,
+                decoration: TextDecoration.underline,
+                decorationColor: Color(0xFF7DD3FC),
+              ),
             ),
           ),
         ),
@@ -405,48 +659,112 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
     );
   }
 
-  Widget _buildExternalVideoPreview(
+  Widget _buildActionRail(
+    BuildContext context,
+    int index,
+    ReviewFeedItem item,
+    bool hasDirectStream,
+    bool isActive,
+  ) {
+    final controller = isActive ? _activeController : null;
+
+    return RepaintBoundary(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (hasDirectStream && controller != null)
+            AnimatedBuilder(
+              animation: controller,
+              builder: (context, _) {
+                if (controller.state != ReviewVideoPlaybackState.ready) {
+                  return const SizedBox.shrink();
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _RailActionButton(
+                    buttonKey: const Key('video-mute-toggle'),
+                    icon: controller.isMuted
+                        ? Icons.volume_off_rounded
+                        : Icons.volume_up_rounded,
+                    label: controller.isMuted ? 'Bật tiếng' : 'Tắt tiếng',
+                    onTap: controller.toggleMute,
+                  ),
+                );
+              },
+            ),
+          _RailActionButton(
+            buttonKey: Key('video-detail-sheet-button-$index'),
+            icon: Icons.article_outlined,
+            label: 'Chi tiết',
+            onTap: () => _showReviewDetailSheet(context, item),
+          ),
+          const SizedBox(height: 10),
+          _RailActionButton(
+            buttonKey: Key('video-copy-source-button-$index'),
+            icon: Icons.link_rounded,
+            label: 'Link',
+            onTap: () => copySourceUrlWithFeedback(context, item.sourceUrl),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRichStoryCard(
     BuildContext context,
     ReviewFeedItem item,
   ) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.ondemand_video_outlined,
-              size: 52,
-              color: Colors.white70,
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Link video gốc (cần mạng để mở)',
-              style: TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w600,
-                fontSize: 15,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              item.attribution,
-              style: const TextStyle(color: Colors.white70, fontSize: 13),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 14),
-            OutlinedButton.icon(
-              onPressed: () => copySourceUrlWithFeedback(context, item.sourceUrl),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.white,
-                side: const BorderSide(color: Colors.white54),
-              ),
-              icon: const Icon(Icons.copy, size: 16),
-              label: const Text('Sao chép link video gốc'),
-            ),
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFF050D1A),
+            Color(0xFF0B1E34),
+            Color(0xFF172554),
           ],
+        ),
+      ),
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 88, 88, 180),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.ondemand_video_outlined,
+                size: 48,
+                color: Color(0xFF7DD3FC),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Link video gốc (cần mạng để mở)',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 15,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                item.attribution,
+                style: const TextStyle(color: Colors.white70, fontSize: 13),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 14),
+              OutlinedButton.icon(
+                onPressed: () => copySourceUrlWithFeedback(context, item.sourceUrl),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Color(0xFF7DD3FC)),
+                ),
+                icon: const Icon(Icons.copy, size: 16),
+                label: const Text('Sao chép link video gốc'),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -467,11 +785,61 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
               child: CircularProgressIndicator(color: Colors.white),
             );
           case ReviewVideoPlaybackState.ready:
-            return controller.buildVideoSurface(context);
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                GestureDetector(
+                  key: const Key('video-stage-tap-target'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    if (controller.isPlaying) {
+                      controller.pause();
+                    } else {
+                      controller.play();
+                    }
+                  },
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Positioned.fill(
+                        child: controller.buildVideoSurface(context),
+                      ),
+                      if (!controller.isPlaying)
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: const BoxDecoration(
+                            color: Colors.black45,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.play_arrow_rounded,
+                            size: 48,
+                            color: Colors.white,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: LinearProgressIndicator(
+                    key: const Key('video-playback-progress'),
+                    value: controller.progress,
+                    minHeight: 3,
+                    backgroundColor: Colors.white24,
+                    valueColor: const AlwaysStoppedAnimation<Color>(
+                      Color(0xFF38BDF8),
+                    ),
+                  ),
+                ),
+              ],
+            );
           case ReviewVideoPlaybackState.networkError:
             return Center(
               child: Padding(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.fromLTRB(20, 84, 84, 180),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -516,6 +884,207 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
             );
         }
       },
+    );
+  }
+
+  Future<void> _showReviewDetailSheet(
+    BuildContext context,
+    ReviewFeedItem item,
+  ) async {
+    final resolvedPlaceName = item.placeName ?? widget.placeName;
+    final placeMetaText = _formatPlaceMetadata(item, includeCoords: true);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: GlassSurface(
+              key: const Key('review-detail-glass-sheet'),
+              borderRadius: 24,
+              blurSigma: 18,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.72,
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              resolvedPlaceName ?? 'Chi tiết Review',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          VerificationStatusPill(status: item.verificationStatus),
+                        ],
+                      ),
+                      if (placeMetaText.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          placeMetaText,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                      if (item.cleanedSummary.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          item.cleanedSummary,
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                      ],
+                      if (item.highlightedFoods.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        _DetailBulletSection(
+                          title: 'Món nổi bật',
+                          items: item.highlightedFoods,
+                        ),
+                      ],
+                      if (item.costTips.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        _DetailBulletSection(
+                          title: 'Tip chi phí',
+                          items: item.costTips,
+                        ),
+                      ],
+                      if (item.experienceNotes.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        _DetailBulletSection(
+                          title: 'Ghi chú trải nghiệm',
+                          items: item.experienceNotes,
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      Text(
+                        'Nguồn: ${item.attribution}',
+                        style: theme.textTheme.labelLarge,
+                      ),
+                      const SizedBox(height: 4),
+                      InkWell(
+                        onTap: () => copySourceUrlWithFeedback(
+                          sheetContext,
+                          item.sourceUrl,
+                          messenger: messenger,
+                        ),
+                        child: Text(
+                          item.sourceUrl,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.primary,
+                            decoration: TextDecoration.underline,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          key: const Key('review-detail-copy-source'),
+                          onPressed: () => copyAttributionAndSourceWithFeedback(
+                            sheetContext,
+                            item.attribution,
+                            item.sourceUrl,
+                            messenger: messenger,
+                          ),
+                          icon: const Icon(Icons.copy, size: 16),
+                          label: const Text('Sao chép nguồn & link'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _RailActionButton extends StatelessWidget {
+  const _RailActionButton({
+    required this.buttonKey,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final Key buttonKey;
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        LiquidGlassCapsule(
+          key: buttonKey,
+          onTap: onTap,
+          padding: const EdgeInsets.all(10),
+          child: Icon(icon, size: 22),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          label,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DetailBulletSection extends StatelessWidget {
+  const _DetailBulletSection({
+    required this.title,
+    required this.items,
+  });
+
+  final String title;
+  final List<String> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(title, style: theme.textTheme.labelLarge),
+        const SizedBox(height: 4),
+        for (final entry in items)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('• ', style: theme.textTheme.bodyMedium),
+                Expanded(
+                  child: Text(entry, style: theme.textTheme.bodyMedium),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }

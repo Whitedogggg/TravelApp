@@ -16,6 +16,12 @@ abstract interface class PlaceReviewsApiClient {
     int offset = 0,
     int limit = 5,
   });
+
+  Future<DestinationReviewsPage> fetchDestinationReviews(
+    String destinationId, {
+    int offset = 0,
+    int limit = 5,
+  });
 }
 
 abstract interface class DestinationsApiClient {
@@ -84,6 +90,14 @@ class HttpItineraryApiClient
     return Itinerary.fromJson(decoded);
   }
 
+  Future<Map<String, dynamic>> _getJsonMap(Uri uri) async {
+    final response = await _httpClient.get(uri);
+    if (response.statusCode != 200) {
+      throw ApiClientException(_extractErrorMessage(response));
+    }
+    return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+  }
+
   @override
   Future<PlaceReviewsPage> fetchPlaceReviews(
     String placeId, {
@@ -94,15 +108,20 @@ class HttpItineraryApiClient
     final uri = Uri.parse(
       '$_baseUrl/api/places/$encodedPlaceId/reviews?offset=$offset&limit=$limit',
     );
-    final response = await _httpClient.get(uri);
+    return PlaceReviewsPage.fromJson(await _getJsonMap(uri));
+  }
 
-    if (response.statusCode != 200) {
-      throw ApiClientException(_extractErrorMessage(response));
-    }
-
-    final decoded =
-        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-    return PlaceReviewsPage.fromJson(decoded);
+  @override
+  Future<DestinationReviewsPage> fetchDestinationReviews(
+    String destinationId, {
+    int offset = 0,
+    int limit = 5,
+  }) async {
+    final encodedDestinationId = Uri.encodeComponent(destinationId);
+    final uri = Uri.parse(
+      '$_baseUrl/api/destinations/$encodedDestinationId/reviews?offset=$offset&limit=$limit',
+    );
+    return DestinationReviewsPage.fromJson(await _getJsonMap(uri));
   }
 
   @override
@@ -113,15 +132,7 @@ class HttpItineraryApiClient
     final uri = Uri.parse(
       '$_baseUrl/api/destinations?offset=$offset&limit=$limit',
     );
-    final response = await _httpClient.get(uri);
-
-    if (response.statusCode != 200) {
-      throw ApiClientException(_extractErrorMessage(response));
-    }
-
-    final decoded =
-        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-    return DestinationsPage.fromJson(decoded);
+    return DestinationsPage.fromJson(await _getJsonMap(uri));
   }
 
   @override
@@ -142,15 +153,7 @@ class HttpItineraryApiClient
     final uri = Uri.parse(
       '$_baseUrl/api/destinations/$encodedDestinationId/places',
     ).replace(queryParameters: queryParams);
-    final response = await _httpClient.get(uri);
-
-    if (response.statusCode != 200) {
-      throw ApiClientException(_extractErrorMessage(response));
-    }
-
-    final decoded =
-        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-    return PlacesPage.fromJson(decoded);
+    return PlacesPage.fromJson(await _getJsonMap(uri));
   }
 
   String _extractErrorMessage(http.Response response) {

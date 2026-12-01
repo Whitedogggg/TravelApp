@@ -151,6 +151,10 @@ fn build_router_with_optional_cache(
             "/api/destinations/{destination_id}/places",
             get(destinations_api::list_destination_places),
         )
+        .route(
+            "/api/destinations/{destination_id}/reviews",
+            get(reviews_api::get_destination_reviews),
+        )
         .route("/api/itineraries/generate", post(generate_itinerary))
         .route(
             "/api/places/{place_id}/reviews",

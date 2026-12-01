@@ -1205,17 +1205,37 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
         (widget.apiClient is PlaceReviewsApiClient
             ? widget.apiClient as PlaceReviewsApiClient
             : HttpItineraryApiClient());
+    final itinerary = _itinerary;
+    String? activePlaceId = item.placeId;
+    String? activePlaceName = item.name;
 
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
-          appBar: AppBar(title: Text('Video Review • ${item.name}')),
-          body: ReviewVideoFeed(
-            placeId: item.placeId,
-            placeName: item.name,
-            reviewsApiClient: reviewsClient,
-            controllerFactory: widget.videoControllerFactory,
-          ),
+        builder: (_) => StatefulBuilder(
+          builder: (routeContext, setRouteState) {
+            final title = activePlaceName != null
+                ? 'Video Review • $activePlaceName'
+                : 'Video Review • ${itinerary?.destinationName ?? item.name}';
+            return Scaffold(
+              appBar: AppBar(title: Text(title)),
+              body: ReviewVideoFeed(
+                placeId: activePlaceId,
+                placeName: activePlaceName,
+                destinationId: itinerary?.destinationId,
+                destinationName: itinerary?.destinationName,
+                onClearPlaceFilter: itinerary != null && activePlaceId != null
+                    ? () {
+                        setRouteState(() {
+                          activePlaceId = null;
+                          activePlaceName = null;
+                        });
+                      }
+                    : null,
+                reviewsApiClient: reviewsClient,
+                controllerFactory: widget.videoControllerFactory,
+              ),
+            );
+          },
         ),
       ),
     );

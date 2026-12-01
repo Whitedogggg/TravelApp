@@ -87,6 +87,17 @@ class _OfflineFailingApiClient
     throw offlineError ??
         const ApiClientException('Mất kết nối mạng (offline)');
   }
+
+  @override
+  Future<DestinationReviewsPage> fetchDestinationReviews(
+    String destinationId, {
+    int offset = 0,
+    int limit = 5,
+  }) async {
+    reviewsCalls += 1;
+    throw offlineError ??
+        const ApiClientException('Mất kết nối mạng (offline)');
+  }
 }
 
 Itinerary _buildHanoiSavingItinerary() {

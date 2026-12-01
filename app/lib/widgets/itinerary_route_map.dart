@@ -127,20 +127,26 @@ class _ItineraryRouteMapState extends State<ItineraryRouteMap> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Bản đồ thứ tự Place',
-                  style: theme.textTheme.titleMedium,
-                ),
-                Text(
-                  'Toạ độ DB (ngoại tuyến)',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  Text(
+                    'Bản đồ thứ tự Place',
+                    style: theme.textTheme.titleMedium,
                   ),
-                ),
-              ],
+                  Text(
+                    'Toạ độ DB (ngoại tuyến)',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 8),
             Wrap(

@@ -7,9 +7,17 @@ class SavedItinerariesScreen extends StatefulWidget {
   const SavedItinerariesScreen({
     super.key,
     required this.snapshotStore,
+    this.onSelectSnapshot,
+    this.onSnapshotsChanged,
+    this.refreshVersion = 0,
+    this.embeddedInShell = false,
   });
 
   final ItinerarySnapshotStore snapshotStore;
+  final ValueChanged<SavedItinerarySnapshot>? onSelectSnapshot;
+  final VoidCallback? onSnapshotsChanged;
+  final int refreshVersion;
+  final bool embeddedInShell;
 
   @override
   State<SavedItinerariesScreen> createState() => _SavedItinerariesScreenState();
@@ -24,6 +32,14 @@ class _SavedItinerariesScreenState extends State<SavedItinerariesScreen> {
   void initState() {
     super.initState();
     _loadSnapshots();
+  }
+
+  @override
+  void didUpdateWidget(covariant SavedItinerariesScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.refreshVersion != oldWidget.refreshVersion) {
+      _loadSnapshots();
+    }
   }
 
   Future<void> _loadSnapshots() async {
@@ -56,12 +72,23 @@ class _SavedItinerariesScreenState extends State<SavedItinerariesScreen> {
   Future<void> _deleteSnapshot(String snapshotId) async {
     await widget.snapshotStore.deleteSnapshot(snapshotId);
     await _loadSnapshots();
+    widget.onSnapshotsChanged?.call();
+  }
+
+  void _handleOpenSnapshot(SavedItinerarySnapshot snapshot) {
+    final callback = widget.onSelectSnapshot;
+    if (callback != null) {
+      callback(snapshot);
+      return;
+    }
+    Navigator.of(context).pop(snapshot);
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
+      backgroundColor: widget.embeddedInShell ? Colors.transparent : null,
       appBar: AppBar(title: const Text('Itinerary đã lưu (Offline)')),
       body: Column(
         children: [
@@ -113,7 +140,7 @@ class _SavedItinerariesScreenState extends State<SavedItinerariesScreen> {
                   return Card(
                     child: InkWell(
                       borderRadius: BorderRadius.circular(12),
-                      onTap: () => Navigator.of(context).pop(snapshot),
+                      onTap: () => _handleOpenSnapshot(snapshot),
                       child: Padding(
                         padding: const EdgeInsets.all(14),
                         child: Row(
@@ -154,7 +181,7 @@ class _SavedItinerariesScreenState extends State<SavedItinerariesScreen> {
                                 ),
                                 TextButton(
                                   onPressed: () =>
-                                      Navigator.of(context).pop(snapshot),
+                                      _handleOpenSnapshot(snapshot),
                                   child: const Text('Mở offline'),
                                 ),
                               ],

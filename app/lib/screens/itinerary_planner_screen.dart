@@ -18,20 +18,17 @@ class ItineraryPlannerScreen extends StatefulWidget {
     this.destinationsApiClient,
     this.videoControllerFactory,
     this.snapshotStore,
+    this.showSavedActionInAppBar = true,
+    this.embeddedInShell = false,
+    this.externalSnapshot,
+    this.externalDestinationId,
+    this.onItineraryChanged,
+    this.onDestinationChanged,
+    this.onDestinationsLoaded,
+    this.onSnapshotsChanged,
   });
 
-  final ItineraryApiClient apiClient;
-  final PlaceReviewsApiClient? reviewsApiClient;
-  final DestinationsApiClient? destinationsApiClient;
-  final ReviewVideoControllerFactory? videoControllerFactory;
-  final ItinerarySnapshotStore? snapshotStore;
-
-  @override
-  State<ItineraryPlannerScreen> createState() => _ItineraryPlannerScreenState();
-}
-
-class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
-  static const List<DestinationSummary> _defaultDestinations = [
+  static const List<DestinationSummary> defaultDestinations = [
     DestinationSummary(
       destinationId: 'da-lat',
       name: 'Đà Lạt',
@@ -106,7 +103,27 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
     ),
   ];
 
-  List<DestinationSummary> _destinations = _defaultDestinations;
+  final ItineraryApiClient apiClient;
+  final PlaceReviewsApiClient? reviewsApiClient;
+  final DestinationsApiClient? destinationsApiClient;
+  final ReviewVideoControllerFactory? videoControllerFactory;
+  final ItinerarySnapshotStore? snapshotStore;
+  final bool showSavedActionInAppBar;
+  final bool embeddedInShell;
+  final SavedItinerarySnapshot? externalSnapshot;
+  final String? externalDestinationId;
+  final ValueChanged<Itinerary?>? onItineraryChanged;
+  final ValueChanged<String>? onDestinationChanged;
+  final ValueChanged<List<DestinationSummary>>? onDestinationsLoaded;
+  final VoidCallback? onSnapshotsChanged;
+
+  @override
+  State<ItineraryPlannerScreen> createState() => _ItineraryPlannerScreenState();
+}
+
+class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
+  List<DestinationSummary> _destinations =
+      ItineraryPlannerScreen.defaultDestinations;
   int _destinationsNextOffset = 0;
   int _destinationsPageLimit = 20;
   int _destinationsTotalCount = 0;
@@ -145,6 +162,8 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
           _selectedDestinationId = page.items.first.destinationId;
         }
       });
+      widget.onDestinationsLoaded?.call(_destinations);
+      widget.onDestinationChanged?.call(_selectedDestinationId);
     } catch (_) {
       // Keep default Vietnam-wide Destination fallback list when offline.
     }
@@ -174,6 +193,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
         _destinationsPageLimit = page.limit;
         _isLoadingMoreDestinations = false;
       });
+      widget.onDestinationsLoaded?.call(_destinations);
     } catch (_) {
       if (!mounted) return;
       setState(() => _isLoadingMoreDestinations = false);
@@ -248,6 +268,30 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
     _refreshSavedCount();
   }
 
+  @override
+  void didUpdateWidget(covariant ItineraryPlannerScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final incomingSnapshot = widget.externalSnapshot;
+    if (incomingSnapshot != null &&
+        incomingSnapshot != oldWidget.externalSnapshot) {
+      setState(() {
+        _itinerary = incomingSnapshot.itinerary;
+        _reopenedSnapshot = incomingSnapshot;
+        _selectedDestinationId = incomingSnapshot.itinerary.destinationId;
+        _errorMessage = null;
+      });
+    }
+    final incomingDestinationId = widget.externalDestinationId;
+    if (incomingDestinationId != null &&
+        incomingDestinationId != oldWidget.externalDestinationId &&
+        incomingDestinationId != _selectedDestinationId &&
+        _destinations.any((d) => d.destinationId == incomingDestinationId)) {
+      setState(() {
+        _selectedDestinationId = incomingDestinationId;
+      });
+    }
+  }
+
   Future<void> _refreshSavedCount() async {
     try {
       final snapshots = await _snapshotStore.listSnapshots();
@@ -267,6 +311,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
     if (current == null) return;
     await _snapshotStore.saveSnapshot(current);
     await _refreshSavedCount();
+    widget.onSnapshotsChanged?.call();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -282,12 +327,14 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
       ),
     );
     await _refreshSavedCount();
+    widget.onSnapshotsChanged?.call();
     if (!mounted || selected == null) return;
     setState(() {
       _itinerary = selected.itinerary;
       _reopenedSnapshot = selected;
       _errorMessage = null;
     });
+    widget.onItineraryChanged?.call(selected.itinerary);
   }
 
   Future<void> _submit() async {
@@ -313,6 +360,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
         _itinerary = result;
         _reopenedSnapshot = null;
       });
+      widget.onItineraryChanged?.call(result);
     } catch (err) {
       if (!mounted) return;
       setState(() {
@@ -330,24 +378,27 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: widget.embeddedInShell ? Colors.transparent : null,
       appBar: AppBar(
         title: const Text('TravelApp'),
-        actions: [
-          TextButton.icon(
-            onPressed: _openSavedItineraries,
-            icon: const Icon(Icons.bookmarks_outlined),
-            label: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('Đã lưu'),
-                if (_savedCount > 0) ...[
-                  const SizedBox(width: 4),
-                  Text('($_savedCount)'),
-                ],
-              ],
-            ),
-          ),
-        ],
+        actions: widget.showSavedActionInAppBar
+            ? [
+                TextButton.icon(
+                  onPressed: _openSavedItineraries,
+                  icon: const Icon(Icons.bookmarks_outlined),
+                  label: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Đã lưu'),
+                      if (_savedCount > 0) ...[
+                        const SizedBox(width: 4),
+                        Text('($_savedCount)'),
+                      ],
+                    ],
+                  ),
+                ),
+              ]
+            : null,
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
@@ -410,6 +461,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
               onChanged: (value) {
                 if (value != null) {
                   setState(() => _selectedDestinationId = value);
+                  widget.onDestinationChanged?.call(value);
                 }
               },
             ),

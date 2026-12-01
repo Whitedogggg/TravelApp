@@ -1,8 +1,15 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:travelapp/models/destination.dart';
 import 'package:travelapp/models/itinerary.dart';
 import 'package:travelapp/models/review_feed.dart';
+import 'package:travelapp/services/external_url_launcher.dart';
+import 'package:travelapp/services/favorite_places_store.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
 import 'package:travelapp/services/review_video_controller.dart';
+import 'package:travelapp/theme/app_motion.dart';
 import 'package:travelapp/widgets/liquid_glass.dart';
 import 'package:travelapp/widgets/lottie_state_view.dart';
 import 'package:travelapp/widgets/place_summary_widgets.dart';
@@ -13,10 +20,16 @@ class ReviewVideoFeed extends StatefulWidget {
     super.key,
     this.placeId,
     this.placeName,
+    this.fallbackPlace,
     this.destinationId,
     this.destinationName,
     required this.reviewsApiClient,
     this.controllerFactory,
+    this.externalUrlLauncher,
+    this.favoritePlaceIds = const {},
+    this.onSaveFavoritePlace,
+    this.onToggleFavoritePlace,
+    this.onFocusPlaceOnMap,
     this.pageSize = 5,
     this.isActive = true,
     this.onClearPlaceFilter,
@@ -24,10 +37,16 @@ class ReviewVideoFeed extends StatefulWidget {
 
   final String? placeId;
   final String? placeName;
+  final PlaceSummary? fallbackPlace;
   final String? destinationId;
   final String? destinationName;
   final PlaceReviewsApiClient reviewsApiClient;
   final ReviewVideoControllerFactory? controllerFactory;
+  final ExternalUrlLauncher? externalUrlLauncher;
+  final Set<String> favoritePlaceIds;
+  final Future<bool> Function(FavoritePlace place)? onSaveFavoritePlace;
+  final Future<bool> Function(FavoritePlace place)? onToggleFavoritePlace;
+  final ValueChanged<PlaceSummary>? onFocusPlaceOnMap;
   final int pageSize;
   final bool isActive;
   final VoidCallback? onClearPlaceFilter;
@@ -36,13 +55,16 @@ class ReviewVideoFeed extends StatefulWidget {
   State<ReviewVideoFeed> createState() => _ReviewVideoFeedState();
 }
 
-class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
+class _ReviewVideoFeedState extends State<ReviewVideoFeed>
+    with SingleTickerProviderStateMixin {
   static const String _networkDisclaimer =
       'Video Review cần kết nối mạng — không đảm bảo xem offline';
   static const int _prefetchThreshold = 2;
 
   late final PageController _pageController;
   late final ReviewVideoControllerFactory _controllerFactory;
+  late final AnimationController _heartBurstController;
+  Timer? _reducedMotionHeartTimer;
 
   final List<ReviewFeedItem> _items = [];
   bool _hasRequestedInitial = false;
@@ -53,6 +75,13 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
   int _totalCount = 0;
   int _activeIndex = 0;
   int _loadGeneration = 0;
+  bool _showHeartBurst = false;
+  int _heartBurstPageIndex = -1;
+  Duration? _lastCardTapTimestamp;
+  Offset? _lastCardTapPosition;
+  int? _lastCardTapIndex;
+  int? _activePointerId;
+  Offset? _activePointerDownPosition;
   String? _feedError;
   String? _loadMoreError;
   ReviewVideoSurfaceController? _activeController;
@@ -72,6 +101,14 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
     _pageController = PageController();
     _controllerFactory =
         widget.controllerFactory ?? const DefaultReviewVideoControllerFactory();
+    _heartBurstController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          setState(() => _showHeartBurst = false);
+        }
+      });
     if (widget.isActive) {
       _loadInitialPage();
     }
@@ -121,6 +158,8 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
 
   @override
   void dispose() {
+    _reducedMotionHeartTimer?.cancel();
+    _heartBurstController.dispose();
     _disposeActiveController();
     _pageController.dispose();
     super.dispose();
@@ -474,6 +513,178 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
     return parts.join(' • ');
   }
 
+  PlaceSummary? _resolvePlace(ReviewFeedItem item) {
+    return item.resolvePlaceSummary(
+      fallbackPlace: widget.fallbackPlace,
+      fallbackPlaceId: widget.placeId,
+      fallbackPlaceName: widget.placeName,
+    );
+  }
+
+  FavoritePlace? _resolveFavoritePlace(ReviewFeedItem item) {
+    final summary = _resolvePlace(item);
+    if (summary == null) return null;
+    return FavoritePlace.fromPlaceSummary(
+      summary,
+      destinationName: widget.destinationName,
+    );
+  }
+
+  void _triggerHeartBurst(int index) {
+    HapticFeedback.lightImpact();
+    _reducedMotionHeartTimer?.cancel();
+    final reducedMotion = AppMotion.isReducedMotion(context);
+    setState(() {
+      _showHeartBurst = true;
+      _heartBurstPageIndex = index;
+    });
+
+    if (reducedMotion) {
+      _heartBurstController.value = 1.0;
+      _reducedMotionHeartTimer = Timer(const Duration(milliseconds: 350), () {
+        if (mounted) {
+          setState(() => _showHeartBurst = false);
+        }
+      });
+    } else {
+      _heartBurstController.forward(from: 0.0);
+    }
+  }
+
+  Future<void> _handleDoubleTapCard(int index, ReviewFeedItem item) async {
+    _triggerHeartBurst(index);
+    final favorite = _resolveFavoritePlace(item);
+    final saveCallback = widget.onSaveFavoritePlace;
+    if (favorite != null && saveCallback != null) {
+      await saveCallback(favorite);
+    }
+  }
+
+  void _handleCardPointerDown(PointerDownEvent event) {
+    _activePointerId = event.pointer;
+    _activePointerDownPosition = event.position;
+  }
+
+  void _handleCardPointerMove(PointerMoveEvent event) {
+    final downPos = _activePointerDownPosition;
+    if (_activePointerId == event.pointer &&
+        downPos != null &&
+        (event.position - downPos).distance > 18.0) {
+      _activePointerId = null;
+      _activePointerDownPosition = null;
+    }
+  }
+
+  void _handleCardPointerUp(
+    PointerUpEvent event,
+    int index,
+    ReviewFeedItem item,
+  ) {
+    if (_activePointerId != event.pointer) return;
+    _activePointerId = null;
+    _activePointerDownPosition = null;
+
+    final now = event.timeStamp;
+    final prevTime = _lastCardTapTimestamp;
+    final prevPos = _lastCardTapPosition;
+    final prevIndex = _lastCardTapIndex;
+
+    if (prevTime != null &&
+        prevPos != null &&
+        prevIndex == index &&
+        (now - prevTime) <= const Duration(milliseconds: 300) &&
+        (event.position - prevPos).distance <= 48.0) {
+      _lastCardTapTimestamp = null;
+      _lastCardTapPosition = null;
+      _lastCardTapIndex = null;
+      _handleDoubleTapCard(index, item);
+      return;
+    }
+
+    _lastCardTapTimestamp = now;
+    _lastCardTapPosition = event.position;
+    _lastCardTapIndex = index;
+  }
+
+  void _handleCardPointerCancel(PointerCancelEvent event) {
+    if (_activePointerId == event.pointer) {
+      _activePointerId = null;
+      _activePointerDownPosition = null;
+    }
+  }
+
+  Future<void> _handleRailFavoriteTap(ReviewFeedItem item) async {
+    final favorite = _resolveFavoritePlace(item);
+    final toggleCallback = widget.onToggleFavoritePlace;
+    if (favorite == null || toggleCallback == null) return;
+    HapticFeedback.lightImpact();
+    await toggleCallback(favorite);
+  }
+
+  Widget _buildHeartBurstOverlay(BuildContext context) {
+    final reducedMotion = AppMotion.isReducedMotion(context);
+    const heartIcon = Icon(
+      Icons.favorite_rounded,
+      key: Key('video-heart-burst'),
+      size: 86,
+      color: Color(0xFFFB7185),
+    );
+
+    if (reducedMotion) {
+      return const IgnorePointer(
+        child: Center(child: heartIcon),
+      );
+    }
+
+    final scaleAnim = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 0.55, end: 1.18)
+            .chain(CurveTween(curve: AppMotion.decelerateCurve)),
+        weight: 45,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 1.18, end: 1.0)
+            .chain(CurveTween(curve: AppMotion.standardCurve)),
+        weight: 55,
+      ),
+    ]).animate(_heartBurstController);
+
+    final opacityAnim = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 0.0, end: 1.0)
+            .chain(CurveTween(curve: AppMotion.decelerateCurve)),
+        weight: 25,
+      ),
+      TweenSequenceItem(
+        tween: ConstantTween<double>(1.0),
+        weight: 40,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 1.0, end: 0.0)
+            .chain(CurveTween(curve: AppMotion.accelerateCurve)),
+        weight: 35,
+      ),
+    ]).animate(_heartBurstController);
+
+    return IgnorePointer(
+      child: Center(
+        child: AnimatedBuilder(
+          animation: _heartBurstController,
+          builder: (context, child) {
+            return Opacity(
+              opacity: opacityAnim.value,
+              child: Transform.scale(
+                scale: scaleAnim.value,
+                child: child,
+              ),
+            );
+          },
+          child: heartIcon,
+        ),
+      ),
+    );
+  }
+
   Widget _buildPage(BuildContext context, int index, ReviewFeedItem item) {
     final hasDirectStream =
         item.videoStreamUrl != null && item.videoStreamUrl!.trim().isNotEmpty;
@@ -483,19 +694,27 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
       fit: StackFit.expand,
       children: [
         Positioned.fill(
-          child: DecoratedBox(
-            decoration: const BoxDecoration(color: Color(0xFF050D1A)),
-            child: !hasDirectStream
-                ? _buildRichStoryCard(context, item)
-                : isActive
-                    ? _buildActiveVideoArea(context, _activeController!, item)
-                    : const Center(
-                        child: Icon(
-                          Icons.play_circle_outline,
-                          size: 56,
-                          color: Colors.white54,
+          child: Listener(
+            key: Key('video-card-gesture-surface-$index'),
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: _handleCardPointerDown,
+            onPointerMove: _handleCardPointerMove,
+            onPointerUp: (event) => _handleCardPointerUp(event, index, item),
+            onPointerCancel: _handleCardPointerCancel,
+            child: DecoratedBox(
+              decoration: const BoxDecoration(color: Color(0xFF050D1A)),
+              child: !hasDirectStream
+                  ? _buildRichStoryCard(context, item)
+                  : isActive
+                      ? _buildActiveVideoArea(context, _activeController!, item)
+                      : const Center(
+                          child: Icon(
+                            Icons.play_circle_outline,
+                            size: 56,
+                            color: Colors.white54,
+                          ),
                         ),
-                      ),
+            ),
           ),
         ),
         Positioned(
@@ -520,6 +739,10 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
             ),
           ),
         ),
+        if (_showHeartBurst && _heartBurstPageIndex == index)
+          Positioned.fill(
+            child: _buildHeartBurstOverlay(context),
+          ),
         Positioned(
           left: 14,
           right: 84,
@@ -667,6 +890,9 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
     bool isActive,
   ) {
     final controller = isActive ? _activeController : null;
+    final resolvedPlace = _resolvePlace(item);
+    final isFavorite = resolvedPlace != null &&
+        widget.favoritePlaceIds.contains(resolvedPlace.placeId);
 
     return RepaintBoundary(
       child: Column(
@@ -680,7 +906,7 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
                   return const SizedBox.shrink();
                 }
                 return Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.only(bottom: 8),
                   child: _RailActionButton(
                     buttonKey: const Key('video-mute-toggle'),
                     icon: controller.isMuted
@@ -692,18 +918,49 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
                 );
               },
             ),
+          if (resolvedPlace != null && widget.onToggleFavoritePlace != null) ...[
+            _RailActionButton(
+              buttonKey: Key('video-favorite-button-$index'),
+              icon: isFavorite
+                  ? Icons.favorite_rounded
+                  : Icons.favorite_border_rounded,
+              iconColor: isFavorite ? const Color(0xFFFB7185) : null,
+              label: isFavorite ? 'Đã thích' : 'Lưu Place',
+              semanticsLabel:
+                  isFavorite ? 'Bỏ lưu Place khỏi Đã lưu' : 'Lưu Place',
+              isToggled: isFavorite,
+              onTap: () => _handleRailFavoriteTap(item),
+            ),
+            const SizedBox(height: 8),
+          ],
+          if (resolvedPlace != null && widget.onFocusPlaceOnMap != null) ...[
+            _RailActionButton(
+              buttonKey: Key('video-map-jump-button-$index'),
+              icon: Icons.map_outlined,
+              label: 'Xem Bản đồ',
+              semanticsLabel: 'Xem trên Bản đồ',
+              onTap: () => widget.onFocusPlaceOnMap!(resolvedPlace),
+            ),
+            const SizedBox(height: 8),
+          ],
           _RailActionButton(
             buttonKey: Key('video-detail-sheet-button-$index'),
             icon: Icons.article_outlined,
             label: 'Chi tiết',
+            semanticsLabel: 'Chi tiết Review',
             onTap: () => _showReviewDetailSheet(context, item),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           _RailActionButton(
-            buttonKey: Key('video-copy-source-button-$index'),
-            icon: Icons.link_rounded,
-            label: 'Link',
-            onTap: () => copySourceUrlWithFeedback(context, item.sourceUrl),
+            buttonKey: Key('video-open-source-button-$index'),
+            icon: Icons.open_in_new_rounded,
+            label: 'Mở gốc',
+            semanticsLabel: 'Mở video gốc',
+            onTap: () => openSourceUrlWithFallback(
+              context,
+              item.sourceUrl,
+              externalUrlLauncher: widget.externalUrlLauncher,
+            ),
           ),
         ],
       ),
@@ -754,14 +1011,32 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 14),
-              OutlinedButton.icon(
-                onPressed: () => copySourceUrlWithFeedback(context, item.sourceUrl),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  side: const BorderSide(color: Color(0xFF7DD3FC)),
-                ),
-                icon: const Icon(Icons.copy, size: 16),
-                label: const Text('Sao chép link video gốc'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: [
+                  FilledButton.tonalIcon(
+                    key: const Key('video-rich-card-open-source'),
+                    onPressed: () => openSourceUrlWithFallback(
+                      context,
+                      item.sourceUrl,
+                      externalUrlLauncher: widget.externalUrlLauncher,
+                    ),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                    label: const Text('Mở video gốc'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        copySourceUrlWithFeedback(context, item.sourceUrl),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Color(0xFF7DD3FC)),
+                    ),
+                    icon: const Icon(Icons.copy, size: 16),
+                    label: const Text('Sao chép link video gốc'),
+                  ),
+                ],
               ),
             ],
           ),
@@ -900,6 +1175,8 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
       backgroundColor: Colors.transparent,
       builder: (sheetContext) {
         final theme = Theme.of(sheetContext);
+        final mediaHeight = MediaQuery.sizeOf(sheetContext).height;
+        final maxSheetHeight = mediaHeight > 0 ? mediaHeight * 0.72 : 520.0;
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(12),
@@ -908,9 +1185,7 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
               borderRadius: 24,
               blurSigma: 18,
               child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.72,
-                ),
+                constraints: BoxConstraints(maxHeight: maxSheetHeight),
                 child: SingleChildScrollView(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -989,19 +1264,38 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          key: const Key('review-detail-copy-source'),
-                          onPressed: () => copyAttributionAndSourceWithFeedback(
-                            sheetContext,
-                            item.attribution,
-                            item.sourceUrl,
-                            messenger: messenger,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              key: const Key('review-detail-copy-source'),
+                              onPressed: () =>
+                                  copyAttributionAndSourceWithFeedback(
+                                sheetContext,
+                                item.attribution,
+                                item.sourceUrl,
+                                messenger: messenger,
+                              ),
+                              icon: const Icon(Icons.copy, size: 16),
+                              label: const Text('Sao chép nguồn & link'),
+                            ),
                           ),
-                          icon: const Icon(Icons.copy, size: 16),
-                          label: const Text('Sao chép nguồn & link'),
-                        ),
+                          const SizedBox(width: 8),
+                          FilledButton.tonalIcon(
+                            key: const Key('review-detail-open-source'),
+                            onPressed: () => openSourceUrlWithFallback(
+                              sheetContext,
+                              item.sourceUrl,
+                              externalUrlLauncher: widget.externalUrlLauncher,
+                              messenger: messenger,
+                            ),
+                            icon: const Icon(
+                              Icons.open_in_new_rounded,
+                              size: 16,
+                            ),
+                            label: const Text('Mở video gốc'),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -1021,34 +1315,45 @@ class _RailActionButton extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.iconColor,
+    this.semanticsLabel,
+    this.isToggled,
   });
 
   final Key buttonKey;
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final Color? iconColor;
+  final String? semanticsLabel;
+  final bool? isToggled;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        LiquidGlassCapsule(
-          key: buttonKey,
-          onTap: onTap,
-          padding: const EdgeInsets.all(10),
-          child: Icon(icon, size: 22),
-        ),
-        const SizedBox(height: 3),
-        Text(
-          label,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
+    return Semantics(
+      button: true,
+      toggled: isToggled,
+      label: semanticsLabel ?? label,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          LiquidGlassCapsule(
+            key: buttonKey,
+            onTap: onTap,
+            padding: const EdgeInsets.all(10),
+            child: Icon(icon, size: 22, color: iconColor),
           ),
-        ),
-      ],
+          const SizedBox(height: 3),
+          Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

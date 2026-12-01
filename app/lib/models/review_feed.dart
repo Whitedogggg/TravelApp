@@ -1,3 +1,4 @@
+import 'package:travelapp/models/destination.dart';
 import 'package:travelapp/models/itinerary.dart';
 
 class ReviewFeedItem {
@@ -36,6 +37,44 @@ class ReviewFeedItem {
   final int? estCost;
   final double? lat;
   final double? lng;
+
+  /// Resolves a grounded [PlaceSummary] from this feed item's metadata or
+  /// [fallbackPlace]. Returns `null` if identity or DB coordinates are absent.
+  PlaceSummary? resolvePlaceSummary({
+    PlaceSummary? fallbackPlace,
+    String? fallbackPlaceId,
+    String? fallbackPlaceName,
+  }) {
+    final resolvedId = placeId ?? fallbackPlace?.placeId ?? fallbackPlaceId;
+    final resolvedName = placeName ?? fallbackPlace?.name ?? fallbackPlaceName;
+    final resolvedLat = lat ?? fallbackPlace?.lat;
+    final resolvedLng = lng ?? fallbackPlace?.lng;
+    if (resolvedId == null ||
+        resolvedName == null ||
+        resolvedLat == null ||
+        resolvedLng == null) {
+      return null;
+    }
+
+    final resolvedCost = estCost ?? fallbackPlace?.estCost ?? 0;
+    return PlaceSummary(
+      placeId: resolvedId,
+      name: resolvedName,
+      placeType: placeType ?? fallbackPlace?.placeType ?? PlaceType.sightseeing,
+      budgetTier: budgetTier ?? fallbackPlace?.budgetTier ?? BudgetTier.saving,
+      estCost: resolvedCost,
+      priceMin: fallbackPlace?.priceMin ?? resolvedCost,
+      priceMax: fallbackPlace?.priceMax ?? resolvedCost,
+      avgDurationMins: fallbackPlace?.avgDurationMins ?? 45,
+      lat: resolvedLat,
+      lng: resolvedLng,
+      verifiedReviewCount: fallbackPlace?.verifiedReviewCount ??
+          (verificationStatus == ReviewVerificationStatus.verified ? 1 : 0),
+      unverifiedReviewCount: fallbackPlace?.unverifiedReviewCount ??
+          (verificationStatus == ReviewVerificationStatus.unverified ? 1 : 0),
+      verificationStatus: verificationStatus,
+    );
+  }
 
   factory ReviewFeedItem.fromJson(Map<String, dynamic> json) {
     List<String> parseStrings(String key) =>

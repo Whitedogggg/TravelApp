@@ -563,7 +563,11 @@ class _ExploreTabScreenState extends State<ExploreTabScreen> {
                 FilledButton.tonalIcon(
                   key: Key('explore-place-video-${place.placeId}'),
                   onPressed: () => widget.onOpenPlaceVideo(
-                    PlaceTarget(placeId: place.placeId, placeName: place.name),
+                    PlaceTarget(
+                      placeId: place.placeId,
+                      placeName: place.name,
+                      place: place,
+                    ),
                   ),
                   icon: const Icon(Icons.play_circle_outline, size: 18),
                   label: const Text('Video'),

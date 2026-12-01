@@ -6,6 +6,7 @@ import 'package:travelapp/screens/explore_tab_screen.dart';
 import 'package:travelapp/screens/itinerary_planner_screen.dart';
 import 'package:travelapp/screens/map_tab_screen.dart';
 import 'package:travelapp/screens/saved_itineraries_screen.dart';
+import 'package:travelapp/services/external_url_launcher.dart';
 import 'package:travelapp/services/favorite_places_store.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
 import 'package:travelapp/services/itinerary_snapshot_store.dart';
@@ -25,6 +26,7 @@ class TravelShell extends StatefulWidget {
     this.videoControllerFactory,
     this.snapshotStore,
     this.favoritePlacesStore,
+    this.externalUrlLauncher,
   });
 
   final ItineraryApiClient apiClient;
@@ -33,6 +35,7 @@ class TravelShell extends StatefulWidget {
   final ReviewVideoControllerFactory? videoControllerFactory;
   final ItinerarySnapshotStore? snapshotStore;
   final FavoritePlacesStore? favoritePlacesStore;
+  final ExternalUrlLauncher? externalUrlLauncher;
 
   @override
   State<TravelShell> createState() => _TravelShellState();
@@ -146,6 +149,46 @@ class _TravelShellState extends State<TravelShell> {
     });
   }
 
+  void _handleFocusPlaceOnMap(String destinationId, PlaceSummary place) {
+    setState(() {
+      _activeDestinationId = destinationId;
+      _focusedMapPlace = place;
+      _mapFocusVersion += 1;
+      _selectedTab = TravelTab.map;
+    });
+  }
+
+  Future<bool> _handleSaveFavoritePlace(FavoritePlace place) async {
+    await _favoritePlacesStore.saveFavorite(place);
+    if (!mounted) return true;
+    setState(() {
+      _favoritePlaceIds = Set.unmodifiable({
+        ..._favoritePlaceIds,
+        place.placeId,
+      });
+      _savedRefreshVersion += 1;
+    });
+    await _refreshSavedCounts();
+    return true;
+  }
+
+  Future<bool> _handleToggleFavoritePlace(FavoritePlace place) async {
+    final saved = await _favoritePlacesStore.toggleFavorite(place);
+    if (!mounted) return saved;
+    final nextIds = _favoritePlaceIds.toSet();
+    if (saved) {
+      nextIds.add(place.placeId);
+    } else {
+      nextIds.remove(place.placeId);
+    }
+    setState(() {
+      _favoritePlaceIds = Set.unmodifiable(nextIds);
+      _savedRefreshVersion += 1;
+    });
+    await _refreshSavedCounts();
+    return saved;
+  }
+
   void _mergeDestinations(List<DestinationSummary> incoming) {
     if (incoming.isEmpty) return;
     final byId = <String, DestinationSummary>{
@@ -186,7 +229,12 @@ class _TravelShellState extends State<TravelShell> {
                 videoControllerFactory: widget.videoControllerFactory,
                 snapshotStore: _snapshotStore,
                 favoritePlacesStore: _favoritePlacesStore,
+                externalUrlLauncher: widget.externalUrlLauncher,
                 favoritePlaceIds: _favoritePlaceIds,
+                onFocusPlaceOnMap: (place) => _handleFocusPlaceOnMap(
+                  _activeDestination.destinationId,
+                  place,
+                ),
                 showSavedActionInAppBar: false,
                 embeddedInShell: true,
                 externalSnapshot: _externalSnapshot,
@@ -254,6 +302,14 @@ class _TravelShellState extends State<TravelShell> {
                 targetPlace: _videoTargetPlace,
                 reviewsApiClient: _reviewsClient,
                 videoControllerFactory: widget.videoControllerFactory,
+                externalUrlLauncher: widget.externalUrlLauncher,
+                favoritePlaceIds: _favoritePlaceIds,
+                onSaveFavoritePlace: _handleSaveFavoritePlace,
+                onToggleFavoritePlace: _handleToggleFavoritePlace,
+                onFocusPlaceOnMap: (place) => _handleFocusPlaceOnMap(
+                  _activeDestination.destinationId,
+                  place,
+                ),
                 onClearTargetPlace: () {
                   setState(() => _videoTargetPlace = null);
                 },
@@ -277,14 +333,7 @@ class _TravelShellState extends State<TravelShell> {
                     _videoTargetPlace = null;
                   });
                 },
-                onFocusPlaceOnMap: (destinationId, place) {
-                  setState(() {
-                    _activeDestinationId = destinationId;
-                    _focusedMapPlace = place;
-                    _mapFocusVersion += 1;
-                    _selectedTab = TravelTab.map;
-                  });
-                },
+                onFocusPlaceOnMap: _handleFocusPlaceOnMap,
                 onOpenPlaceVideo: _handleOpenPlaceVideo,
               ),
             ),
@@ -325,6 +374,11 @@ class _ShellVideoTab extends StatelessWidget {
     required this.targetPlace,
     required this.reviewsApiClient,
     required this.videoControllerFactory,
+    required this.externalUrlLauncher,
+    required this.favoritePlaceIds,
+    required this.onSaveFavoritePlace,
+    required this.onToggleFavoritePlace,
+    required this.onFocusPlaceOnMap,
     required this.onClearTargetPlace,
     required this.onGoHome,
   });
@@ -334,6 +388,11 @@ class _ShellVideoTab extends StatelessWidget {
   final PlaceTarget? targetPlace;
   final PlaceReviewsApiClient? reviewsApiClient;
   final ReviewVideoControllerFactory? videoControllerFactory;
+  final ExternalUrlLauncher? externalUrlLauncher;
+  final Set<String> favoritePlaceIds;
+  final Future<bool> Function(FavoritePlace place) onSaveFavoritePlace;
+  final Future<bool> Function(FavoritePlace place) onToggleFavoritePlace;
+  final ValueChanged<PlaceSummary> onFocusPlaceOnMap;
   final VoidCallback onClearTargetPlace;
   final VoidCallback onGoHome;
 
@@ -354,11 +413,17 @@ class _ShellVideoTab extends StatelessWidget {
           isActive: isActive,
           placeId: target?.placeId,
           placeName: target?.placeName,
+          fallbackPlace: target?.place,
           destinationId: activeDestination.destinationId,
           destinationName: activeDestination.name,
+          favoritePlaceIds: favoritePlaceIds,
+          onSaveFavoritePlace: onSaveFavoritePlace,
+          onToggleFavoritePlace: onToggleFavoritePlace,
+          onFocusPlaceOnMap: onFocusPlaceOnMap,
           onClearPlaceFilter: target != null ? onClearTargetPlace : null,
           reviewsApiClient: client,
           controllerFactory: videoControllerFactory,
+          externalUrlLauncher: externalUrlLauncher,
         ),
       );
     }

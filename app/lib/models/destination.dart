@@ -5,10 +5,12 @@ class PlaceTarget {
   const PlaceTarget({
     required this.placeId,
     required this.placeName,
+    this.place,
   });
 
   final String placeId;
   final String placeName;
+  final PlaceSummary? place;
 }
 
 class DestinationSummary {
@@ -105,6 +107,29 @@ class PlaceSummary {
   final int verifiedReviewCount;
   final int unverifiedReviewCount;
   final ReviewVerificationStatus verificationStatus;
+
+  factory PlaceSummary.fromItineraryItem(ItineraryItem item) {
+    final reviewStatus = item.reviewSummary?.verificationStatus ??
+        ReviewVerificationStatus.unverified;
+    final chunkCount = item.reviewSummary?.chunkCount ?? 0;
+    return PlaceSummary(
+      placeId: item.placeId,
+      name: item.name,
+      placeType: item.placeType,
+      budgetTier: item.budgetTier,
+      estCost: item.estCost,
+      priceMin: item.priceMin,
+      priceMax: item.priceMax,
+      avgDurationMins: item.avgDurationMins,
+      lat: item.lat,
+      lng: item.lng,
+      verifiedReviewCount:
+          reviewStatus == ReviewVerificationStatus.verified ? chunkCount : 0,
+      unverifiedReviewCount:
+          reviewStatus == ReviewVerificationStatus.unverified ? chunkCount : 0,
+      verificationStatus: reviewStatus,
+    );
+  }
 
   factory PlaceSummary.fromJson(Map<String, dynamic> json) {
     final estCost = (json['est_cost'] as num).toInt();

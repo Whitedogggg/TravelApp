@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:travelapp/models/destination.dart';
 import 'package:travelapp/models/itinerary.dart';
 
 /// Immutable locally bookmarked [Place] summary stored on-device.
@@ -58,6 +59,30 @@ class FavoritePlace {
       lng: item.lng,
       verificationStatus: item.reviewSummary?.verificationStatus ??
           ReviewVerificationStatus.unverified,
+      savedAt: (savedAt ?? DateTime.now()).toUtc(),
+    );
+  }
+
+  factory FavoritePlace.fromPlaceSummary(
+    PlaceSummary place, {
+    String? destinationName,
+    String currency = 'VND',
+    DateTime? savedAt,
+  }) {
+    return FavoritePlace(
+      placeId: place.placeId,
+      destinationName: destinationName,
+      name: place.name,
+      placeType: place.placeType,
+      budgetTier: place.budgetTier,
+      currency: currency,
+      estCost: place.estCost,
+      priceMin: place.priceMin,
+      priceMax: place.priceMax,
+      avgDurationMins: place.avgDurationMins,
+      lat: place.lat,
+      lng: place.lng,
+      verificationStatus: place.verificationStatus,
       savedAt: (savedAt ?? DateTime.now()).toUtc(),
     );
   }

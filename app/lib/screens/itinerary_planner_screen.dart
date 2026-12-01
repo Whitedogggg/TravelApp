@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:travelapp/models/destination.dart';
 import 'package:travelapp/models/itinerary.dart';
 import 'package:travelapp/screens/saved_itineraries_screen.dart';
+import 'package:travelapp/services/external_url_launcher.dart';
 import 'package:travelapp/services/favorite_places_store.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
 import 'package:travelapp/services/itinerary_snapshot_store.dart';
@@ -24,7 +25,9 @@ class ItineraryPlannerScreen extends StatefulWidget {
     this.videoControllerFactory,
     this.snapshotStore,
     this.favoritePlacesStore,
+    this.externalUrlLauncher,
     this.favoritePlaceIds,
+    this.onFocusPlaceOnMap,
     this.showSavedActionInAppBar = true,
     this.embeddedInShell = false,
     this.externalSnapshot,
@@ -120,7 +123,9 @@ class ItineraryPlannerScreen extends StatefulWidget {
   final ReviewVideoControllerFactory? videoControllerFactory;
   final ItinerarySnapshotStore? snapshotStore;
   final FavoritePlacesStore? favoritePlacesStore;
+  final ExternalUrlLauncher? externalUrlLauncher;
   final Set<String>? favoritePlaceIds;
+  final ValueChanged<PlaceSummary>? onFocusPlaceOnMap;
   final bool showSavedActionInAppBar;
   final bool embeddedInShell;
   final SavedItinerarySnapshot? externalSnapshot;
@@ -1206,8 +1211,10 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
             ? widget.apiClient as PlaceReviewsApiClient
             : HttpItineraryApiClient());
     final itinerary = _itinerary;
+    final fallbackPlace = PlaceSummary.fromItineraryItem(item);
     String? activePlaceId = item.placeId;
     String? activePlaceName = item.name;
+    var routeFavoriteIds = _effectiveFavoriteIds;
 
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -1221,8 +1228,56 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
               body: ReviewVideoFeed(
                 placeId: activePlaceId,
                 placeName: activePlaceName,
+                fallbackPlace: activePlaceId != null ? fallbackPlace : null,
                 destinationId: itinerary?.destinationId,
                 destinationName: itinerary?.destinationName,
+                favoritePlaceIds: routeFavoriteIds,
+                onSaveFavoritePlace: (place) async {
+                  await _favoriteStore.saveFavorite(place);
+                  if (!mounted) return true;
+                  if (widget.favoritePlaceIds == null) {
+                    setState(() {
+                      _localFavoritePlaceIds = Set.unmodifiable({
+                        ..._localFavoritePlaceIds,
+                        place.placeId,
+                      });
+                    });
+                  }
+                  setRouteState(() {
+                    routeFavoriteIds = Set.unmodifiable({
+                      ...routeFavoriteIds,
+                      place.placeId,
+                    });
+                  });
+                  widget.onFavoritesChanged?.call();
+                  return true;
+                },
+                onToggleFavoritePlace: (place) async {
+                  final saved = await _favoriteStore.toggleFavorite(place);
+                  if (!mounted) return saved;
+                  final next = routeFavoriteIds.toSet();
+                  if (saved) {
+                    next.add(place.placeId);
+                  } else {
+                    next.remove(place.placeId);
+                  }
+                  if (widget.favoritePlaceIds == null) {
+                    setState(() {
+                      _localFavoritePlaceIds = Set.unmodifiable(next);
+                    });
+                  }
+                  setRouteState(() {
+                    routeFavoriteIds = Set.unmodifiable(next);
+                  });
+                  widget.onFavoritesChanged?.call();
+                  return saved;
+                },
+                onFocusPlaceOnMap: widget.onFocusPlaceOnMap == null
+                    ? null
+                    : (place) {
+                        Navigator.of(routeContext).pop();
+                        widget.onFocusPlaceOnMap!(place);
+                      },
                 onClearPlaceFilter: itinerary != null && activePlaceId != null
                     ? () {
                         setRouteState(() {
@@ -1233,6 +1288,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                     : null,
                 reviewsApiClient: reviewsClient,
                 controllerFactory: widget.videoControllerFactory,
+                externalUrlLauncher: widget.externalUrlLauncher,
               ),
             );
           },

@@ -3,17 +3,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:travelapp/models/destination.dart';
 import 'package:travelapp/models/itinerary.dart';
 import 'package:travelapp/screens/saved_itineraries_screen.dart';
-import 'package:travelapp/services/external_url_launcher.dart';
 import 'package:travelapp/services/favorite_places_store.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
 import 'package:travelapp/services/itinerary_snapshot_store.dart';
-import 'package:travelapp/services/review_video_controller.dart';
 import 'package:travelapp/widgets/itinerary_route_map.dart';
 import 'package:travelapp/widgets/liquid_glass.dart';
 import 'package:travelapp/widgets/lottie_state_view.dart';
 import 'package:travelapp/widgets/map_canvas_projection.dart';
 import 'package:travelapp/widgets/place_summary_widgets.dart';
-import 'package:travelapp/widgets/review_video_feed.dart';
 import 'package:travelapp/widgets/source_link_helper.dart';
 import 'package:travelapp/widgets/staggered_entrance.dart';
 
@@ -21,14 +18,12 @@ class ItineraryPlannerScreen extends StatefulWidget {
   const ItineraryPlannerScreen({
     super.key,
     required this.apiClient,
-    this.reviewsApiClient,
     this.destinationsApiClient,
-    this.videoControllerFactory,
     this.snapshotStore,
     this.favoritePlacesStore,
-    this.externalUrlLauncher,
     this.favoritePlaceIds,
     this.onFocusPlaceOnMap,
+    this.onOpenPlaceVideo,
     this.showSavedActionInAppBar = true,
     this.embeddedInShell = false,
     this.externalSnapshot,
@@ -119,14 +114,12 @@ class ItineraryPlannerScreen extends StatefulWidget {
   ];
 
   final ItineraryApiClient apiClient;
-  final PlaceReviewsApiClient? reviewsApiClient;
   final DestinationsApiClient? destinationsApiClient;
-  final ReviewVideoControllerFactory? videoControllerFactory;
   final ItinerarySnapshotStore? snapshotStore;
   final FavoritePlacesStore? favoritePlacesStore;
-  final ExternalUrlLauncher? externalUrlLauncher;
   final Set<String>? favoritePlaceIds;
   final ValueChanged<PlaceSummary>? onFocusPlaceOnMap;
+  final ValueChanged<PlaceTarget>? onOpenPlaceVideo;
   final bool showSavedActionInAppBar;
   final bool embeddedInShell;
   final SavedItinerarySnapshot? externalSnapshot;
@@ -1211,98 +1204,6 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
     );
   }
 
-  void _openReviewVideoFeed(BuildContext context, ItineraryItem item) {
-    final reviewsClient = widget.reviewsApiClient ??
-        (widget.apiClient is PlaceReviewsApiClient
-            ? widget.apiClient as PlaceReviewsApiClient
-            : HttpItineraryApiClient());
-    final itinerary = _itinerary;
-    final fallbackPlace = PlaceSummary.fromItineraryItem(item);
-    String? activePlaceId = item.placeId;
-    String? activePlaceName = item.name;
-    var routeFavoriteIds = _effectiveFavoriteIds;
-
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => StatefulBuilder(
-          builder: (routeContext, setRouteState) {
-            final title = activePlaceName != null
-                ? 'Video Review • $activePlaceName'
-                : 'Video Review • ${itinerary?.destinationName ?? item.name}';
-            return Scaffold(
-              appBar: AppBar(title: Text(title)),
-              body: ReviewVideoFeed(
-                placeId: activePlaceId,
-                placeName: activePlaceName,
-                fallbackPlace: activePlaceId != null ? fallbackPlace : null,
-                destinationId: itinerary?.destinationId,
-                destinationName: itinerary?.destinationName,
-                favoritePlaceIds: routeFavoriteIds,
-                onSaveFavoritePlace: (place) async {
-                  await _favoriteStore.saveFavorite(place);
-                  if (!mounted) return true;
-                  if (widget.favoritePlaceIds == null) {
-                    setState(() {
-                      _localFavoritePlaceIds = Set.unmodifiable({
-                        ..._localFavoritePlaceIds,
-                        place.placeId,
-                      });
-                    });
-                  }
-                  setRouteState(() {
-                    routeFavoriteIds = Set.unmodifiable({
-                      ...routeFavoriteIds,
-                      place.placeId,
-                    });
-                  });
-                  widget.onFavoritesChanged?.call();
-                  return true;
-                },
-                onToggleFavoritePlace: (place) async {
-                  final saved = await _favoriteStore.toggleFavorite(place);
-                  if (!mounted) return saved;
-                  final next = routeFavoriteIds.toSet();
-                  if (saved) {
-                    next.add(place.placeId);
-                  } else {
-                    next.remove(place.placeId);
-                  }
-                  if (widget.favoritePlaceIds == null) {
-                    setState(() {
-                      _localFavoritePlaceIds = Set.unmodifiable(next);
-                    });
-                  }
-                  setRouteState(() {
-                    routeFavoriteIds = Set.unmodifiable(next);
-                  });
-                  widget.onFavoritesChanged?.call();
-                  return saved;
-                },
-                onFocusPlaceOnMap: widget.onFocusPlaceOnMap == null
-                    ? null
-                    : (place) {
-                        Navigator.of(routeContext).pop();
-                        widget.onFocusPlaceOnMap!(place);
-                      },
-                onClearPlaceFilter: itinerary != null && activePlaceId != null
-                    ? () {
-                        setRouteState(() {
-                          activePlaceId = null;
-                          activePlaceName = null;
-                        });
-                      }
-                    : null,
-                reviewsApiClient: reviewsClient,
-                controllerFactory: widget.videoControllerFactory,
-                externalUrlLauncher: widget.externalUrlLauncher,
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-
   Widget _buildReviewEvidenceSection(
     BuildContext context,
     ItineraryItem item,
@@ -1378,7 +1279,15 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
             ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
-            onPressed: () => _openReviewVideoFeed(context, item),
+            onPressed: widget.onOpenPlaceVideo == null
+                ? null
+                : () => widget.onOpenPlaceVideo!(
+                      PlaceTarget(
+                        placeId: item.placeId,
+                        placeName: item.name,
+                        place: PlaceSummary.fromItineraryItem(item),
+                      ),
+                    ),
             icon: const Icon(Icons.play_circle_outline, size: 18),
             label: const Text('Xem Video Review'),
           ),

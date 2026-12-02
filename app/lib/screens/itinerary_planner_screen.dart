@@ -255,6 +255,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
 
   String _selectedDestinationId = 'da-lat';
   int _selectedDays = 2;
+  int _selectedTravelers = defaultTravelers;
   BudgetMode _selectedBudgetMode = BudgetMode.saving;
   final Set<String> _selectedPreferences = {'good_food'};
   double? _selectedRadiusKm;
@@ -478,6 +479,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
         GenerateItineraryRequest(
           destinationId: _selectedDestinationId,
           days: _selectedDays,
+          travelers: _selectedTravelers,
           budgetMode: _selectedBudgetMode,
           preferences: _selectedPreferences.toList()..sort(),
           radiusKm: _selectedRadiusKm,
@@ -661,6 +663,29 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                     if (value != null) {
                       setState(() => _selectedDays = value);
                       _notifyPlanningConfigChanged();
+                    }
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const Text('Số người:'),
+                const SizedBox(width: 12),
+                DropdownButton<int>(
+                  value: _selectedTravelers,
+                  // Matches the server bound (1..=20 travelers).
+                  items: List.generate(
+                    20,
+                    (idx) => DropdownMenuItem(
+                      value: idx + 1,
+                      child: Text('${idx + 1} người'),
+                    ),
+                  ),
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() => _selectedTravelers = value);
                     }
                   },
                 ),
@@ -1003,7 +1028,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                 const SizedBox(height: 4),
                 Text(
                   'BudgetMode: ${itinerary.budgetMode.wireValue} • '
-                  'Tổng dự kiến: ${formatCurrency(itinerary.totalEstCost, itinerary.currency)}',
+                  'Tổng dự kiến cho ${itinerary.travelers} người: ${formatCurrency(itinerary.totalEstCost, itinerary.currency)}',
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
                 const SizedBox(height: 4),

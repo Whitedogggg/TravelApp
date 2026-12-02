@@ -159,11 +159,19 @@ pub struct CostBreakdown {
 }
 
 impl CostBreakdown {
-    pub fn add_item(&mut self, place_type: PlaceType, item_cost: i64, movement_cost: i64) {
+    /// `item_cost` is the per-person (or per-room for lodging) Place price; movement is per group.
+    pub fn add_item(
+        &mut self,
+        place_type: PlaceType,
+        item_cost: i64,
+        movement_cost: i64,
+        travelers: u8,
+    ) {
+        let travelers = i64::from(travelers);
         match place_type {
-            PlaceType::Eating | PlaceType::Cafe => self.food += item_cost,
-            PlaceType::Sightseeing => self.tickets += item_cost,
-            PlaceType::Lodging => self.lodging += item_cost,
+            PlaceType::Eating | PlaceType::Cafe => self.food += item_cost * travelers,
+            PlaceType::Sightseeing => self.tickets += item_cost * travelers,
+            PlaceType::Lodging => self.lodging += item_cost * rooms_for(travelers),
         }
         self.movement += movement_cost;
     }
@@ -180,10 +188,23 @@ impl CostBreakdown {
     }
 }
 
+/// Two travelers share one room.
+fn rooms_for(travelers: i64) -> i64 {
+    (travelers + 1) / 2
+}
+
+pub const DEFAULT_TRAVELERS: u8 = 2;
+
+fn default_travelers() -> u8 {
+    DEFAULT_TRAVELERS
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct GenerateItineraryRequest {
     pub destination_id: String,
     pub days: u8,
+    #[serde(default = "default_travelers")]
+    pub travelers: u8,
     pub budget_mode: BudgetMode,
     #[serde(default)]
     pub preferences: Vec<String>,
@@ -204,6 +225,8 @@ pub struct Itinerary {
     pub destination_id: String,
     pub destination_name: String,
     pub days_count: u8,
+    #[serde(default = "default_travelers")]
+    pub travelers: u8,
     pub budget_mode: BudgetMode,
     pub preferences: Vec<String>,
     pub currency: String,
@@ -895,28 +918,52 @@ pub fn hydrate_selected_itinerary(
     let mut days = Vec::with_capacity(selected_days.len());
     let mut total_breakdown = CostBreakdown::default();
 
+    let mut prev_night_lodging: Option<&PlaceRecord> = None;
     for selected_day in selected_days {
         // Guardrail: hydrate every stop solely from DB records by place_id, never invent values.
-        let day_lodging_anchor = selected_day.items.iter().rev().find_map(|slot| {
-            place_index
-                .get(slot.place_id.as_str())
-                .copied()
-                .filter(|record| record.place_type == PlaceType::Lodging)
-        });
+        let day_lodging_anchor = selected_day
+            .items
+            .iter()
+            .rev()
+            .find_map(|slot| {
+                place_index
+                    .get(slot.place_id.as_str())
+                    .copied()
+                    .filter(|record| record.place_type == PlaceType::Lodging)
+            })
+            .or(prev_night_lodging);
+        prev_night_lodging = day_lodging_anchor;
+        // An N-day trip stays N-1 nights: drop any lodging stop on the last day (LLM output too).
+        let is_last_day = selected_day.day_number >= request.days;
+        let day_slots: Vec<&SelectedSlot> = selected_day
+            .items
+            .iter()
+            .filter(|slot| {
+                !is_last_day
+                    || place_index
+                        .get(slot.place_id.as_str())
+                        .is_none_or(|record| record.place_type != PlaceType::Lodging)
+            })
+            .collect();
 
         let mut items = Vec::with_capacity(selected_day.items.len());
         let mut day_breakdown = CostBreakdown::default();
         let mut prev_record = day_lodging_anchor;
         let mut prev_item_record: Option<&PlaceRecord> = None;
 
-        for (idx, slot) in selected_day.items.iter().enumerate() {
+        for (idx, slot) in day_slots.into_iter().enumerate() {
             let record = place_index.get(slot.place_id.as_str()).copied()?;
             let (movement_est_cost, movement_mode) =
                 estimate_movement(prev_record, record, request.budget_mode);
             let distance_from_prev_km = prev_item_record.map(|prev| {
                 (haversine_km(prev.lat, prev.lng, record.lat, record.lng) * 100.0).round() / 100.0
             });
-            day_breakdown.add_item(record.place_type, record.est_cost, movement_est_cost);
+            day_breakdown.add_item(
+                record.place_type,
+                record.est_cost,
+                movement_est_cost,
+                request.travelers,
+            );
 
             items.push(ItineraryItem {
                 order: (idx + 1) as u16,
@@ -967,13 +1014,17 @@ pub fn hydrate_selected_itinerary(
         destination_id: request.destination_id.trim().to_string(),
         destination_name,
         days_count: request.days,
+        travelers: request.travelers,
         budget_mode: request.budget_mode,
         preferences,
         currency: "VND".to_string(),
         total_est_cost,
         cost_breakdown: total_breakdown,
         est_cost_is_estimate: true,
-        cost_label: ESTIMATE_COST_LABEL.to_string(),
+        cost_label: format!(
+            "{ESTIMATE_COST_LABEL} Tổng cho {} người.",
+            request.travelers
+        ),
         source_quality_note,
         days,
     })
@@ -1050,7 +1101,7 @@ pub fn build_grounded_itinerary(
             Some(&sightseeing),
         );
         ctx.push_slot(&mut planned_slots, TimeSlot::Evening, &eating, None);
-        if let Some(lodging_place) = chosen_lodging {
+        if let Some(lodging_place) = chosen_lodging.filter(|_| day_number < request.days) {
             planned_slots.push(SelectedSlot {
                 time_slot: TimeSlot::Night,
                 place_id: lodging_place.place_id.clone(),
@@ -1079,6 +1130,7 @@ mod tests {
         let req = GenerateItineraryRequest {
             destination_id: "da-lat".to_string(),
             days: 1,
+            travelers: DEFAULT_TRAVELERS,
             budget_mode: BudgetMode::Saving,
             preferences: vec![
                 "good_food".to_string(),

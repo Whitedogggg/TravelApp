@@ -165,6 +165,7 @@ void main() {
     expect(bare.toJson(), {
       'destination_id': 'da-lat',
       'days': 1,
+      'travelers': 2,
       'budget_mode': 'saving',
       'preferences': <String>[],
     });
@@ -181,6 +182,7 @@ void main() {
     expect(filtered.toJson(), {
       'destination_id': 'da-lat',
       'days': 2,
+      'travelers': 2,
       'budget_mode': 'comfort',
       'preferences': ['good_food'],
       'radius_km': 5.0,

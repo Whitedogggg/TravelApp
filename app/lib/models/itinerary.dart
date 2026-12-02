@@ -212,10 +212,14 @@ class CostBreakdown {
       };
 }
 
+/// Server default when a request omits `travelers`; also used for legacy snapshots.
+const int defaultTravelers = 2;
+
 class GenerateItineraryRequest {
   const GenerateItineraryRequest({
     required this.destinationId,
     required this.days,
+    this.travelers = defaultTravelers,
     required this.budgetMode,
     this.preferences = const [],
     this.radiusKm,
@@ -225,6 +229,7 @@ class GenerateItineraryRequest {
 
   final String destinationId;
   final int days;
+  final int travelers;
   final BudgetMode budgetMode;
   final List<String> preferences;
   final double? radiusKm;
@@ -234,6 +239,7 @@ class GenerateItineraryRequest {
   Map<String, dynamic> toJson() => {
         'destination_id': destinationId,
         'days': days,
+        'travelers': travelers,
         'budget_mode': budgetMode.wireValue,
         'preferences': preferences,
         if (radiusKm != null) 'radius_km': radiusKm,
@@ -372,6 +378,7 @@ class Itinerary {
     required this.destinationId,
     required this.destinationName,
     required this.daysCount,
+    this.travelers = defaultTravelers,
     required this.budgetMode,
     required this.preferences,
     required this.currency,
@@ -386,6 +393,7 @@ class Itinerary {
   final String destinationId;
   final String destinationName;
   final int daysCount;
+  final int travelers;
   final BudgetMode budgetMode;
   final List<String> preferences;
   final String currency;
@@ -403,6 +411,7 @@ class Itinerary {
       destinationId: json['destination_id'] as String,
       destinationName: json['destination_name'] as String,
       daysCount: (json['days_count'] as num).toInt(),
+      travelers: (json['travelers'] as num?)?.toInt() ?? defaultTravelers,
       budgetMode: BudgetMode.fromWire(json['budget_mode'] as String),
       preferences: rawPrefs.map((pref) => pref as String).toList(),
       currency: json['currency'] as String,
@@ -424,6 +433,7 @@ class Itinerary {
         'destination_id': destinationId,
         'destination_name': destinationName,
         'days_count': daysCount,
+        'travelers': travelers,
         'budget_mode': budgetMode.wireValue,
         'preferences': preferences,
         'currency': currency,

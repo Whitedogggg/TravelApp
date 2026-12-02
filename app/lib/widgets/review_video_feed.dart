@@ -666,7 +666,16 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
                     )
                   : const BoxDecoration(color: Color(0xFF050D1A)),
               child: !hasDirectStream
-                  ? null
+                  ? (item.thumbnailUrl == null
+                      ? null
+                      : Image.network(
+                          item.thumbnailUrl!,
+                          key: Key('video-thumbnail-$index'),
+                          fit: BoxFit.cover,
+                          color: Colors.black.withValues(alpha: 0.35),
+                          colorBlendMode: BlendMode.darken,
+                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                        ))
                   : isActive
                       ? _buildActiveVideoArea(
                           context,
@@ -814,6 +823,19 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
             ),
           ),
         ],
+        if (item.caption != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            item.caption!,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 13.5,
+              height: 1.3,
+            ),
+          ),
+        ],
         if (item.highlightedFoods.isNotEmpty) ...[
           const SizedBox(height: 4),
           Text(
@@ -840,19 +862,29 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
         ],
         if (!item.isSample) ...[
           const SizedBox(height: 6),
-          InkWell(
-            onTap: () => copySourceUrlWithFeedback(context, item.sourceUrl),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Text(
-                item.sourceUrl,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Color(0xFF7DD3FC),
-                  fontSize: 12,
-                  decoration: TextDecoration.underline,
-                  decorationColor: Color(0xFF7DD3FC),
+          _withCuratorNote(
+            key: Key('video-curator-note-$index'),
+            note: item.curatorNote,
+            noteStyle: const TextStyle(color: Colors.white, fontSize: 12.5),
+            titleStyle: const TextStyle(
+              color: Color(0xFFFDE68A),
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+            link: InkWell(
+              onTap: () => copySourceUrlWithFeedback(context, item.sourceUrl),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Text(
+                  item.sourceUrl,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFF7DD3FC),
+                    fontSize: 12,
+                    decoration: TextDecoration.underline,
+                    decorationColor: Color(0xFF7DD3FC),
+                  ),
                 ),
               ),
             ),
@@ -1190,6 +1222,10 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
                           style: theme.textTheme.bodyMedium,
                         ),
                       ],
+                      if (item.caption != null) ...[
+                        const SizedBox(height: 12),
+                        Text(item.caption!, style: theme.textTheme.bodyMedium),
+                      ],
                       if (item.highlightedFoods.isNotEmpty) ...[
                         const SizedBox(height: 12),
                         _DetailBulletSection(
@@ -1224,17 +1260,25 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
                         ),
                       ] else ...[
                         const SizedBox(height: 4),
-                        InkWell(
-                          onTap: () => copySourceUrlWithFeedback(
-                            sheetContext,
-                            item.sourceUrl,
-                            messenger: messenger,
+                        _withCuratorNote(
+                          key: const Key('review-detail-curator-note'),
+                          note: item.curatorNote,
+                          noteStyle: theme.textTheme.bodyMedium,
+                          titleStyle: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
                           ),
-                          child: Text(
-                            item.sourceUrl,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.primary,
-                              decoration: TextDecoration.underline,
+                          link: InkWell(
+                            onTap: () => copySourceUrlWithFeedback(
+                              sheetContext,
+                              item.sourceUrl,
+                              messenger: messenger,
+                            ),
+                            child: Text(
+                              item.sourceUrl,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.primary,
+                                decoration: TextDecoration.underline,
+                              ),
                             ),
                           ),
                         ),
@@ -1284,6 +1328,41 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
       },
     );
   }
+}
+
+/// Wraps the original [link] with the curator's "Ghi chú của TravelApp" in a
+/// visually separate box, so the note never appears without its source (ADR-0006).
+Widget _withCuratorNote({
+  required Key key,
+  required String? note,
+  required Widget link,
+  TextStyle? noteStyle,
+  TextStyle? titleStyle,
+}) {
+  if (note == null) return link;
+  return Container(
+    key: key,
+    width: double.infinity,
+    padding: const EdgeInsets.all(10),
+    decoration: BoxDecoration(
+      color: const Color(0xFFFDE68A).withValues(alpha: 0.14),
+      border: const Border(
+        left: BorderSide(color: Color(0xFFFDE68A), width: 3),
+      ),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Ghi chú của TravelApp', style: titleStyle),
+        const SizedBox(height: 4),
+        Text(note, style: noteStyle),
+        const SizedBox(height: 6),
+        link,
+      ],
+    ),
+  );
 }
 
 class _RailActionButton extends StatelessWidget {

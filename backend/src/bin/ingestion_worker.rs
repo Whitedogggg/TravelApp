@@ -2,9 +2,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use backend::ingestion::{
-    CuratedPermittedFeedConnector, IngestionError, IngestionReport, OsmOverpassConnector,
-    PermittedSourceConnector, YouTubeDataApiConnector, ingest_from_connector,
-    normalize_destination,
+    CuratedPermittedFeedConnector, DEFAULT_TIKTOK_OEMBED_URL, IngestionError, IngestionReport,
+    OsmOverpassConnector, PermittedSourceConnector, YouTubeDataApiConnector,
+    ingest_curated_tiktok_feed, ingest_from_connector, normalize_destination,
 };
 use sqlx::PgPool;
 
@@ -16,6 +16,7 @@ struct WorkerConfig {
     smoke_check: bool,
     interval_secs: u64,
     feed_path: Option<PathBuf>,
+    tiktok_feed_path: Option<PathBuf>,
     youtube_query: Option<String>,
     overpass_ql: Option<String>,
     destination: String,
@@ -33,6 +34,7 @@ impl WorkerConfig {
             .ok()
             .filter(|s| !s.trim().is_empty())
             .map(PathBuf::from);
+        let mut tiktok_feed_path: Option<PathBuf> = None;
         let mut youtube_query: Option<String> = None;
         let mut overpass_ql: Option<String> = None;
         let mut destination = "Đà Lạt".to_string();
@@ -58,6 +60,12 @@ impl WorkerConfig {
                         .next()
                         .ok_or_else(|| "--feed requires a file path".to_string())?;
                     feed_path = Some(PathBuf::from(raw));
+                }
+                "--tiktok-feed" => {
+                    let raw = args
+                        .next()
+                        .ok_or_else(|| "--tiktok-feed requires a file path".to_string())?;
+                    tiktok_feed_path = Some(PathBuf::from(raw));
                 }
                 "--youtube-query" => {
                     let raw = args
@@ -86,6 +94,7 @@ impl WorkerConfig {
             smoke_check,
             interval_secs,
             feed_path,
+            tiktok_feed_path,
             youtube_query,
             overpass_ql,
             destination,
@@ -136,9 +145,9 @@ fn build_connectors(
         )));
     }
 
-    if connectors.is_empty() {
+    if connectors.is_empty() && config.tiktok_feed_path.is_none() {
         return Err(IngestionError::InvalidInput(
-            "no permitted source configured; pass --feed <path>, --youtube-query <q>, or --overpass-ql <ql>"
+            "no permitted source configured; pass --feed <path>, --tiktok-feed <path>, --youtube-query <q>, or --overpass-ql <ql>"
                 .to_string(),
         ));
     }
@@ -149,6 +158,7 @@ fn build_connectors(
 async fn run_ingestion_pass(
     pool: &PgPool,
     connectors: &[Box<dyn PermittedSourceConnector>],
+    tiktok_feed_path: Option<&PathBuf>,
 ) -> Result<IngestionReport, IngestionError> {
     let mut total = IngestionReport::default();
     for connector in connectors {
@@ -170,6 +180,25 @@ async fn run_ingestion_pass(
         total.reviews_upserted += report.reviews_upserted;
         total.chunks_inserted += report.chunks_inserted;
         total.chunks_deduplicated += report.chunks_deduplicated;
+    }
+
+    if let Some(path) = tiktok_feed_path {
+        let feed = std::fs::read_to_string(path).map_err(|err| {
+            IngestionError::InvalidInput(format!("failed to read {}: {err}", path.display()))
+        })?;
+        let oembed_url = std::env::var("TIKTOK_OEMBED_URL")
+            .unwrap_or_else(|_| DEFAULT_TIKTOK_OEMBED_URL.to_string());
+        let report = ingest_curated_tiktok_feed(pool, &feed, &oembed_url).await?;
+        for (url, reason) in &report.skipped {
+            println!("skipped url={url} reason={reason}");
+        }
+        println!(
+            "connector=tiktok-oembed reviews_upserted={} reviews_unchanged={} skipped={}",
+            report.reviews_upserted,
+            report.reviews_unchanged,
+            report.skipped.len(),
+        );
+        total.reviews_upserted += report.reviews_upserted;
     }
     Ok(total)
 }
@@ -196,7 +225,9 @@ async fn main() {
     });
 
     if config.once {
-        if let Err(err) = run_ingestion_pass(&pool, &connectors).await {
+        if let Err(err) =
+            run_ingestion_pass(&pool, &connectors, config.tiktok_feed_path.as_ref()).await
+        {
             eprintln!("ingestion pass failed: {err}");
             std::process::exit(1);
         }
@@ -205,7 +236,9 @@ async fn main() {
 
     let interval = Duration::from_secs(config.interval_secs);
     loop {
-        if let Err(err) = run_ingestion_pass(&pool, &connectors).await {
+        if let Err(err) =
+            run_ingestion_pass(&pool, &connectors, config.tiktok_feed_path.as_ref()).await
+        {
             eprintln!("ingestion pass error (will retry next interval): {err}");
         }
 

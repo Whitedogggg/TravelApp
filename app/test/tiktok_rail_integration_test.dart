@@ -1110,6 +1110,107 @@ void main() {
   );
 
   testWidgets(
+    'Curated TikTok Review shows thumbnail, creator caption and a separate Ghi chú của TravelApp next to the original link',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const sourceUrl =
+          'https://www.tiktok.com/@an_vat_cao_nguyen/video/7301234567890123456';
+      const caption = 'Bánh căn nóng giòn ở chợ đêm #dalat';
+      const note = 'Bánh căn trứng cút khoảng 40.000 VND, đi trước 19h.';
+      final item = ReviewFeedItem.fromJson({
+        'place_id': 'dl-banh-can',
+        'place_name': 'Quán Bánh Căn',
+        'lat': 11.94,
+        'lng': 108.43,
+        'review_id': 'rev-tt-1',
+        'source_url': sourceUrl,
+        'attribution': '@an_vat_cao_nguyen (TikTok)',
+        'verification_status': 'unverified',
+        'cleaned_summary': '',
+        'highlighted_foods': <String>[],
+        'cost_tips': <String>[],
+        'experience_notes': <String>[],
+        'is_sample': false,
+        'embed_id': '7301234567890123456',
+        'thumbnail_url': 'https://p16-sign.tiktokcdn.com/thumb.jpeg',
+        'caption': caption,
+        'curator_note': note,
+      });
+      final apiClient = _FakeRailApiClient(
+        destinationReviews: {
+          'da-lat': DestinationReviewsPage(
+            destinationId: 'da-lat',
+            totalCount: 1,
+            hasMore: false,
+            requiresNetwork: true,
+            items: [item],
+          ),
+        },
+      );
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: TravelApp(
+            apiClient: apiClient,
+            destinationsApiClient: apiClient,
+            reviewsApiClient: apiClient,
+            favoritePlacesStore: InMemoryFavoritePlacesStore(),
+            videoControllerFactory: _FakeVideoControllerFactory(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Video'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('video-thumbnail-0')), findsOneWidget);
+      expect(find.text(caption), findsOneWidget);
+      final noteBlock = find.byKey(const Key('video-curator-note-0'));
+      expect(noteBlock, findsOneWidget);
+      expect(
+        find.descendant(
+          of: noteBlock,
+          matching: find.text('Ghi chú của TravelApp'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: noteBlock, matching: find.text(note)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: noteBlock, matching: find.text(sourceUrl)),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('video-detail-sheet-button-0')));
+      await tester.pumpAndSettle();
+      final sheetNote = find.byKey(const Key('review-detail-curator-note'));
+      expect(
+        find.descendant(of: sheetNote, matching: find.text(note)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheetNote, matching: find.text(sourceUrl)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('review-detail-glass-sheet')),
+          matching: find.text(caption),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
     'A Place opened from Video without a DB summary shows no duration, price or review counts',
     (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues({});

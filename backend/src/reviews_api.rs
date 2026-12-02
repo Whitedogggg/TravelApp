@@ -34,6 +34,14 @@ pub struct ReviewFeedItem {
     pub cost_tips: Vec<String>,
     pub experience_notes: Vec<String>,
     pub is_sample: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub embed_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thumbnail_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub curator_note: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -73,6 +81,10 @@ struct ReviewRow {
     attribution: String,
     is_verified: bool,
     is_sample: bool,
+    embed_id: Option<String>,
+    thumbnail_url: Option<String>,
+    caption: Option<String>,
+    curator_note: Option<String>,
 }
 
 struct DestinationReviewRow {
@@ -128,6 +140,10 @@ fn build_feed_item(review: ReviewRow, chunks: Vec<ChunkRow>) -> ReviewFeedItem {
         cost_tips: cost_tips.items,
         experience_notes: experience_notes.items,
         is_sample: review.is_sample,
+        embed_id: review.embed_id,
+        thumbnail_url: review.thumbnail_url,
+        caption: review.caption,
+        curator_note: review.curator_note,
     }
 }
 
@@ -221,7 +237,7 @@ pub(crate) async fn get_place_reviews(
         "SELECT COUNT(*)::BIGINT \
          FROM reviews r \
          WHERE r.place_id = $1 \
-           AND EXISTS (SELECT 1 FROM review_chunks rc WHERE rc.review_id = r.review_id)",
+           AND (r.embed_id IS NOT NULL OR EXISTS (SELECT 1 FROM review_chunks rc WHERE rc.review_id = r.review_id))",
     )
     .bind(&place_id)
     .fetch_one(&pool)
@@ -229,10 +245,10 @@ pub(crate) async fn get_place_reviews(
     .map_err(|err| ApiError::Internal(err.to_string()))?;
 
     let review_rows = sqlx::query(
-        "SELECT r.review_id, r.source_url, r.attribution, r.is_verified, r.is_sample \
+        "SELECT r.review_id, r.source_url, r.attribution, r.is_verified, r.is_sample, r.embed_id, r.thumbnail_url, r.caption, r.curator_note \
          FROM reviews r \
          WHERE r.place_id = $1 \
-           AND EXISTS (SELECT 1 FROM review_chunks rc WHERE rc.review_id = r.review_id) \
+           AND (r.embed_id IS NOT NULL OR EXISTS (SELECT 1 FROM review_chunks rc WHERE rc.review_id = r.review_id)) \
          ORDER BY r.is_verified DESC, r.review_id ASC \
          LIMIT $2 OFFSET $3",
     )
@@ -251,6 +267,10 @@ pub(crate) async fn get_place_reviews(
             attribution: row.get("attribution"),
             is_verified: row.get("is_verified"),
             is_sample: row.get("is_sample"),
+            embed_id: row.get("embed_id"),
+            thumbnail_url: row.get("thumbnail_url"),
+            caption: row.get("caption"),
+            curator_note: row.get("curator_note"),
         })
         .collect();
 
@@ -305,7 +325,7 @@ pub(crate) async fn get_destination_reviews(
          FROM reviews r \
          INNER JOIN places p ON p.place_id = r.place_id \
          WHERE p.destination_id = $1 \
-           AND EXISTS (SELECT 1 FROM review_chunks rc WHERE rc.review_id = r.review_id)",
+           AND (r.embed_id IS NOT NULL OR EXISTS (SELECT 1 FROM review_chunks rc WHERE rc.review_id = r.review_id))",
     )
     .bind(&destination_id)
     .fetch_one(&pool)
@@ -313,13 +333,13 @@ pub(crate) async fn get_destination_reviews(
     .map_err(|err| ApiError::Internal(err.to_string()))?;
 
     let rows = sqlx::query(
-        "SELECT r.review_id, r.source_url, r.attribution, r.is_verified, r.is_sample, \
+        "SELECT r.review_id, r.source_url, r.attribution, r.is_verified, r.is_sample, r.embed_id, r.thumbnail_url, r.caption, r.curator_note, \
                 p.place_id, p.name AS place_name, p.place_type, p.budget_tier, p.est_cost, \
                 ST_Y(p.coords::geometry) AS lat, ST_X(p.coords::geometry) AS lng \
          FROM reviews r \
          INNER JOIN places p ON p.place_id = r.place_id \
          WHERE p.destination_id = $1 \
-           AND EXISTS (SELECT 1 FROM review_chunks rc WHERE rc.review_id = r.review_id) \
+           AND (r.embed_id IS NOT NULL OR EXISTS (SELECT 1 FROM review_chunks rc WHERE rc.review_id = r.review_id)) \
          ORDER BY r.is_verified DESC, r.review_id ASC \
          LIMIT $2 OFFSET $3",
     )
@@ -346,6 +366,10 @@ pub(crate) async fn get_destination_reviews(
             attribution: row.get("attribution"),
             is_verified: row.get("is_verified"),
             is_sample: row.get("is_sample"),
+            embed_id: row.get("embed_id"),
+            thumbnail_url: row.get("thumbnail_url"),
+            caption: row.get("caption"),
+            curator_note: row.get("curator_note"),
         };
         review_ids.push(review.review_id.clone());
         destination_rows.push(DestinationReviewRow {
@@ -405,6 +429,10 @@ mod tests {
                 attribution: "Test Channel".to_string(),
                 is_verified: true,
                 is_sample: false,
+                embed_id: None,
+                thumbnail_url: None,
+                caption: None,
+                curator_note: None,
             },
             Vec::new(),
         );

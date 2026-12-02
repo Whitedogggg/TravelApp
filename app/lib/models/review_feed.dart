@@ -20,6 +20,9 @@ class ReviewFeedItem {
     this.lat,
     this.lng,
     this.isSample = false,
+    this.thumbnailUrl,
+    this.caption,
+    this.curatorNote,
   });
 
   final String reviewId;
@@ -41,6 +44,15 @@ class ReviewFeedItem {
 
   /// Dev seed data ("Dữ liệu mẫu"): its source link is fake, so link actions are hidden.
   final bool isSample;
+
+  /// oEmbed thumbnail of a curated TikTok Review.
+  final String? thumbnailUrl;
+
+  /// The creator's own caption (their words, not TravelApp's).
+  final String? caption;
+
+  /// Shown as "Ghi chú của TravelApp", always next to the original link (ADR-0006).
+  final String? curatorNote;
 
   /// Resolves a grounded [PlaceSummary] from this feed item's metadata or
   /// [fallbackPlace]. Returns `null` if identity or DB coordinates are absent.
@@ -110,6 +122,9 @@ class ReviewFeedItem {
       lat: (json['lat'] as num?)?.toDouble(),
       lng: (json['lng'] as num?)?.toDouble(),
       isSample: json['is_sample'] as bool? ?? false,
+      thumbnailUrl: json['thumbnail_url'] as String?,
+      caption: json['caption'] as String?,
+      curatorNote: json['curator_note'] as String?,
     );
   }
 }

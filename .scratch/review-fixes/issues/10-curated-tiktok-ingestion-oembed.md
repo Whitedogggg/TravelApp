@@ -4,13 +4,17 @@
 
 **Blocked by:** 09
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Worker seam: curated feed fixture + fake oEmbed server (injected base URL) upserts `Review`s with author, thumbnail, caption and embed id
-- [ ] Curator note stored and returned separately from creator caption
-- [ ] Non-TikTok/malformed links and failed oEmbed lookups are skipped and reported; re-running the same feed changes nothing
-- [ ] Rust API seam: feed items carry embed id, thumbnail URL, caption, curator note
-- [ ] Flutter seam: card shows thumbnail and caption; "Ghi chú của TravelApp" section is visually separate and always next to the original link
-- [ ] `tool/smoke.ps1 -Fast` passes
+- [x] Worker seam: curated feed fixture + fake oEmbed server (injected base URL) upserts `Review`s with author, thumbnail, caption and embed id
+- [x] Curator note stored and returned separately from creator caption
+- [x] Non-TikTok/malformed links and failed oEmbed lookups are skipped and reported; re-running the same feed changes nothing
+- [x] Rust API seam: feed items carry embed id, thumbnail URL, caption, curator note
+- [x] Flutter seam: card shows thumbnail and caption; "Ghi chú của TravelApp" section is visually separate and always next to the original link
+- [x] `tool/smoke.ps1 -Fast` passes
 
 ## Comments
+
+- Worker: `ingestion_worker --once --tiktok-feed <file.json>` (oEmbed base via `TIKTOK_OEMBED_URL`, default `https://www.tiktok.com/oembed`). Entry format: `{ "place_id": "...", "url": "https://www.tiktok.com/@handle/video/<id>", "curator_note": "...optional" }`.
+- Migration 0007 adds `embed_id`, `thumbnail_url`, `caption`, `curator_note` to `reviews`; ingested rows are `is_sample = false`, verified, and listed in the feed even without chunks.
+- Current TikTok oEmbed docs only guarantee `embed_product_id`; author/title/thumbnail are optional and fall back to the handle/id from the URL.

@@ -1500,3 +1500,192 @@ pub async fn ingest_records(
 
     Ok(report)
 }
+
+pub const DEFAULT_TIKTOK_OEMBED_URL: &str = "https://www.tiktok.com/oembed";
+
+/// One curated TikTok link for a `Place`, with an optional TravelApp note (ADR-0006).
+#[derive(Debug, Deserialize)]
+struct CuratedTikTokEntry {
+    place_id: String,
+    url: String,
+    #[serde(default)]
+    curator_note: Option<String>,
+}
+
+// Older oEmbed responses carry author/title/thumbnail; the current doc only guarantees embed_product_id.
+#[derive(Debug, Deserialize)]
+struct TikTokOEmbed {
+    #[serde(default)]
+    embed_product_id: Option<String>,
+    #[serde(default)]
+    author_unique_id: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    thumbnail_url: Option<String>,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct TikTokIngestionReport {
+    pub reviews_upserted: usize,
+    pub reviews_unchanged: usize,
+    /// (link, reason) for every entry that was not stored.
+    pub skipped: Vec<(String, String)>,
+}
+
+/// Returns the canonical `https://www.tiktok.com/@handle/video/<id>` link, its handle and video id.
+fn parse_tiktok_video_url(raw: &str) -> Option<(String, String, String)> {
+    let url = reqwest::Url::parse(raw.trim()).ok()?;
+    if url.scheme() != "https" || !matches!(url.host_str()?, "www.tiktok.com" | "tiktok.com") {
+        return None;
+    }
+    let segments: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
+    let [handle, "video", id] = segments.as_slice() else {
+        return None;
+    };
+    let handle = handle.strip_prefix('@').filter(|h| !h.is_empty())?;
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    Some((
+        format!("https://www.tiktok.com/@{handle}/video/{id}"),
+        handle.to_string(),
+        id.to_string(),
+    ))
+}
+
+async fn fetch_tiktok_oembed(
+    client: &reqwest::Client,
+    oembed_url: &str,
+    video_url: &str,
+) -> Result<TikTokOEmbed, IngestionError> {
+    let response = client
+        .get(oembed_url)
+        .query(&[("url", video_url)])
+        .send()
+        .await
+        .map_err(|err| IngestionError::HttpError(err.to_string()))?;
+    let body = read_permitted_json_response(response).await?;
+    serde_json::from_str(&body)
+        .map_err(|err| IngestionError::InvalidInput(format!("invalid oEmbed JSON: {err}")))
+}
+
+fn non_empty(raw: Option<&str>) -> Option<String> {
+    raw.map(normalize_whitespace).filter(|s| !s.is_empty())
+}
+
+/// Resolves each curated TikTok link through oEmbed and upserts it as a real (non-sample) `Review`.
+/// Bad links and failed lookups are skipped and reported; unchanged rows are left untouched.
+pub async fn ingest_curated_tiktok_feed(
+    pool: &PgPool,
+    feed_json: &str,
+    oembed_url: &str,
+) -> Result<TikTokIngestionReport, IngestionError> {
+    let entries: Vec<CuratedTikTokEntry> = serde_json::from_str(feed_json).map_err(|err| {
+        IngestionError::InvalidInput(format!("invalid curated TikTok feed JSON: {err}"))
+    })?;
+    let client = build_http_client(Some("TravelAppIngestionWorker/0.1"))?;
+    let mut report = TikTokIngestionReport::default();
+
+    for entry in entries {
+        let place_id = entry.place_id.trim();
+        let Some((source_url, url_handle, url_video_id)) = parse_tiktok_video_url(&entry.url)
+        else {
+            report
+                .skipped
+                .push((entry.url, "not a public TikTok video link".to_string()));
+            continue;
+        };
+        let oembed = match fetch_tiktok_oembed(&client, oembed_url, &source_url).await {
+            Ok(oembed) => oembed,
+            Err(err) => {
+                report
+                    .skipped
+                    .push((entry.url, format!("oEmbed lookup failed: {err}")));
+                continue;
+            }
+        };
+        let embed_id = non_empty(oembed.embed_product_id.as_deref()).unwrap_or(url_video_id);
+        let handle = non_empty(oembed.author_unique_id.as_deref()).unwrap_or(url_handle);
+        let review_id = format!(
+            "rev-tt-{}",
+            &compute_content_hash(&format!("{place_id}|{source_url}"))[..16]
+        );
+
+        let changed = sqlx::query(
+            "INSERT INTO reviews (review_id, place_id, source_url, attribution, is_verified, is_sample, \
+                 embed_id, thumbnail_url, caption, curator_note) \
+             SELECT $1, $2, $3, $4, TRUE, FALSE, $5, $6, $7, $8 \
+             WHERE EXISTS (SELECT 1 FROM places WHERE place_id = $2) \
+             ON CONFLICT (place_id, source_url) DO UPDATE \
+             SET attribution = EXCLUDED.attribution, is_verified = TRUE, is_sample = FALSE, \
+                 embed_id = EXCLUDED.embed_id, thumbnail_url = EXCLUDED.thumbnail_url, \
+                 caption = EXCLUDED.caption, curator_note = EXCLUDED.curator_note \
+             WHERE (reviews.attribution, reviews.is_verified, reviews.is_sample, reviews.embed_id, \
+                    reviews.thumbnail_url, reviews.caption, reviews.curator_note) \
+                IS DISTINCT FROM (EXCLUDED.attribution, TRUE, FALSE, EXCLUDED.embed_id, \
+                    EXCLUDED.thumbnail_url, EXCLUDED.caption, EXCLUDED.curator_note)",
+        )
+        .bind(&review_id)
+        .bind(place_id)
+        .bind(&source_url)
+        .bind(format!("@{handle} (TikTok)"))
+        .bind(&embed_id)
+        .bind(non_empty(oembed.thumbnail_url.as_deref()))
+        .bind(non_empty(oembed.title.as_deref()))
+        .bind(non_empty(entry.curator_note.as_deref()))
+        .execute(pool)
+        .await
+        .map_err(|err| IngestionError::DatabaseError(err.to_string()))?
+        .rows_affected()
+            > 0;
+
+        if changed {
+            report.reviews_upserted += 1;
+            continue;
+        }
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM reviews WHERE place_id = $1 AND source_url = $2)",
+        )
+        .bind(place_id)
+        .bind(&source_url)
+        .fetch_one(pool)
+        .await
+        .map_err(|err| IngestionError::DatabaseError(err.to_string()))?;
+        if exists {
+            report.reviews_unchanged += 1;
+        } else {
+            let reason = format!("unknown place_id '{place_id}'");
+            report.skipped.push((entry.url, reason));
+        }
+    }
+
+    Ok(report)
+}
+
+#[cfg(test)]
+mod tiktok_url_tests {
+    use super::parse_tiktok_video_url;
+
+    #[test]
+    fn accepts_only_public_tiktok_video_links() {
+        assert_eq!(
+            parse_tiktok_video_url("https://tiktok.com/@a.b/video/123/?lang=vi"),
+            Some((
+                "https://www.tiktok.com/@a.b/video/123".to_string(),
+                "a.b".to_string(),
+                "123".to_string()
+            ))
+        );
+        for bad in [
+            "http://www.tiktok.com/@a/video/1",
+            "https://evil.com/@a/video/1",
+            "https://www.tiktok.com/@a/photo/1",
+            "https://www.tiktok.com/a/video/1",
+            "https://www.tiktok.com/@a/video/12x",
+            "not a url",
+        ] {
+            assert_eq!(parse_tiktok_video_url(bad), None, "{bad}");
+        }
+    }
+}

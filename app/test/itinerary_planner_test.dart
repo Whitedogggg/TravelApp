@@ -684,8 +684,8 @@ void main() {
     );
 
     await tester.pumpWidget(TravelApp(apiClient: fakeClient));
-    await tester.ensureVisible(find.text('Tạo Itinerary'));
-    await tester.tap(find.text('Tạo Itinerary'));
+    await tester.ensureVisible(find.text('Tạo lịch trình'));
+    await tester.tap(find.text('Tạo lịch trình'));
     await tester.pumpAndSettle();
 
     expect(find.text('Bắt đầu lúc 08:06'), findsOneWidget);

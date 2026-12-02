@@ -320,9 +320,11 @@ async fn slice_3_post_generate_works_across_north_central_south_with_material_bu
         );
         let saving_total = saving_body["total_est_cost"].as_i64().unwrap();
         let comfort_total = comfort_body["total_est_cost"].as_i64().unwrap();
+        // 1.5x, not 2x: with no repeated Place, small seed sets push day 2 of a saving trip
+        // onto pricier fresh Places.
         assert!(
-            comfort_total > saving_total * 2,
-            "expected comfort_total ({comfort_total}) > 2 * saving_total ({saving_total}) in {dest_id}"
+            comfort_total * 2 > saving_total * 3,
+            "expected comfort_total ({comfort_total}) > 1.5 * saving_total ({saving_total}) in {dest_id}"
         );
     }
 

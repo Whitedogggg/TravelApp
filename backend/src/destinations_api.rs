@@ -23,6 +23,8 @@ pub struct DestinationSummary {
     pub place_count: i64,
     pub verified_review_count: i64,
     pub unverified_review_count: i64,
+    /// Most days an `Itinerary` here can fill without repeating a `Place`.
+    pub max_days: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -132,17 +134,20 @@ pub(crate) async fn list_destinations(
     .await
     .map_err(|err| ApiError::Internal(err.to_string()))?;
 
-    let items: Vec<DestinationSummary> = rows
-        .into_iter()
-        .map(|row| DestinationSummary {
-            destination_id: row.get("destination_id"),
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        let destination_id: String = row.get("destination_id");
+        let max_days = crate::destination_max_days(&pool, &destination_id).await?;
+        items.push(DestinationSummary {
+            destination_id,
             name: row.get("name"),
             province: row.get("province"),
             place_count: row.get("place_count"),
             verified_review_count: row.get("verified_review_count"),
             unverified_review_count: row.get("unverified_review_count"),
-        })
-        .collect();
+            max_days,
+        });
+    }
 
     let has_more = (offset as i64) + (items.len() as i64) < total_count;
 

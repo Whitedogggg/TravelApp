@@ -368,6 +368,7 @@ void main() {
                 priceMax: 40000,
                 movementEstCost: 0,
                 movementMode: MovementMode.none,
+                isSample: true,
                 reviewSummary: PlaceReviewSummary(
                   summary: 'Quán mới mở gần hồ.',
                   chunkCount: 1,
@@ -377,8 +378,8 @@ void main() {
                   verificationStatus: ReviewVerificationStatus.unverified,
                   sources: [
                     ReviewSource(
-                      sourceUrl: 'https://www.tiktok.com/@guest/video/99',
-                      attribution: '@guest (TikTok)',
+                      sourceUrl: 'https://example.com/du-lieu-mau/rev-guest',
+                      attribution: '@du_lieu_mau (Dữ liệu mẫu)',
                     ),
                   ],
                 ),
@@ -409,7 +410,9 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Chưa kiểm chứng'), findsOneWidget);
-    expect(find.textContaining('@guest (TikTok)'), findsOneWidget);
+    // Sample stop: labelled, and its fake source link is not offered.
+    expect(find.text('Dữ liệu mẫu'), findsOneWidget);
+    expect(find.textContaining('example.com/du-lieu-mau'), findsNothing);
 
     await tester.ensureVisible(
       find.textContaining('https://www.tiktok.com/@dalatangi/video/731001'),

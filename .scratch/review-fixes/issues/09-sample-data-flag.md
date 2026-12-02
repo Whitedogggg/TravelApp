@@ -4,12 +4,16 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] No seed migration contains real-looking TikTok/YouTube URLs or creator handles; sample links use an obviously fake domain/handle
-- [ ] Rust API seam: itinerary, destination places and review feed responses expose the sample-data flag for seed records
-- [ ] Flutter seam: sample items show "Dữ liệu mẫu" and no external-link actions; real items unaffected
-- [ ] Flutter seam: a `Place` opened from the `Video` tab without DB summary shows no duration/price/review-count values
-- [ ] `tool/smoke.ps1 -Fast` passes
+- [x] No seed migration contains real-looking TikTok/YouTube URLs or creator handles; sample links use an obviously fake domain/handle
+- [x] Rust API seam: itinerary, destination places and review feed responses expose the sample-data flag for seed records
+- [x] Flutter seam: sample items show "Dữ liệu mẫu" and no external-link actions; real items unaffected
+- [x] Flutter seam: a `Place` opened from the `Video` tab without DB summary shows no duration/price/review-count values
+- [x] `tool/smoke.ps1 -Fast` passes
 
 ## Comments
+
+Migration `0006_sample_data_flag.sql` adds `is_sample` to `places`/`reviews`, flags all seed rows, rewrites seed review links/handles to `https://example.com/du-lieu-mau/<id>` + `@du_lieu_mau`, and renames seed lodging to "Chỗ ở mẫu …".
+`is_sample` is on itinerary items, destination places and both review feeds; the app shows a "Dữ liệu mẫu" pill and hides open/copy-link actions for sample items.
+`ReviewFeedItem.resolvePlaceSummary` no longer fills duration/price/review counts; `PlaceSummary`/`FavoritePlace` hold them as nullable and the UI omits unknown values.

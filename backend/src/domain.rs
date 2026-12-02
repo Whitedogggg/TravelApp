@@ -286,6 +286,8 @@ pub struct ItineraryItem {
     pub cluster_id: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_summary: Option<PlaceReviewSummary>,
+    #[serde(default)]
+    pub is_sample: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -313,6 +315,7 @@ pub struct PlaceRecord {
     pub lng: f64,
     pub cluster_id: Option<i32>,
     pub tags: Vec<String>,
+    pub is_sample: bool,
     pub review_chunks: Vec<ReviewChunkRecord>,
 }
 
@@ -1004,6 +1007,7 @@ pub fn hydrate_selected_itinerary(
                     request.budget_mode,
                     &preferences,
                 ),
+                is_sample: record.is_sample,
             });
             prev_record = Some(record);
             prev_item_record = Some(record);
@@ -1174,6 +1178,7 @@ mod tests {
             lng: 108.43,
             cluster_id: Some(1),
             tags: vec!["good_food".to_string()],
+            is_sample: false,
             review_chunks: vec![],
         };
         let selected = vec![SelectedDaySlots {

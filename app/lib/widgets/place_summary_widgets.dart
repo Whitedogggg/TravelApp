@@ -35,6 +35,32 @@ class VerificationStatusPill extends StatelessWidget {
   }
 }
 
+/// UI label for dev seed `Place`s and `Review`s (see coding standards).
+const sampleDataLabel = 'Dữ liệu mẫu';
+
+/// Badge marking dev seed data so it is never mistaken for real content.
+class SampleDataPill extends StatelessWidget {
+  const SampleDataPill({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        sampleDataLabel,
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: theme.colorScheme.onSecondaryContainer,
+        ),
+      ),
+    );
+  }
+}
+
 /// Shared `PlaceSummary` metadata lines (`PlaceType`, `BudgetTier`, duration,
 /// price range, review counts, and grounded DB coordinates).
 class PlaceSummaryHeaderAndMeta extends StatelessWidget {
@@ -51,11 +77,13 @@ class PlaceSummaryHeaderAndMeta extends StatelessWidget {
     final metaParts = <String>[
       place.placeType.displayLabel,
       place.budgetTier.priceLabel,
-      if (place.avgDurationMins > 0) '${place.avgDurationMins} phút',
-      formatPriceRange(place.priceMin, place.priceMax, 'VND'),
+      if ((place.avgDurationMins ?? 0) > 0) '${place.avgDurationMins} phút',
+      if (place.priceMin != null && place.priceMax != null)
+        formatPriceRange(place.priceMin!, place.priceMax!, 'VND'),
     ];
     final reviewParts = <String>[
-      if (place.verifiedReviewCount > 0 || place.unverifiedReviewCount > 0)
+      if ((place.verifiedReviewCount ?? 0) > 0 ||
+          (place.unverifiedReviewCount ?? 0) > 0)
         'Review: ${place.verifiedReviewCount} đã kiểm chứng / '
         '${place.unverifiedReviewCount} chưa kiểm chứng',
     ];
@@ -69,6 +97,10 @@ class PlaceSummaryHeaderAndMeta extends StatelessWidget {
             Expanded(
               child: Text(place.name, style: theme.textTheme.titleSmall),
             ),
+            if (place.isSample) ...[
+              const SizedBox(width: 8),
+              const SampleDataPill(),
+            ],
             const SizedBox(width: 8),
             VerificationStatusPill(status: place.verificationStatus),
           ],

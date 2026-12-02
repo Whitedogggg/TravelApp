@@ -29,10 +29,11 @@ class FavoritePlace {
   final PlaceType placeType;
   final BudgetTier budgetTier;
   final String currency;
-  final int estCost;
-  final int priceMin;
-  final int priceMax;
-  final int avgDurationMins;
+  // Nullable: unknown when saved from a `Review` feed item without a DB summary.
+  final int? estCost;
+  final int? priceMin;
+  final int? priceMax;
+  final int? avgDurationMins;
   final double lat;
   final double lng;
   final ReviewVerificationStatus verificationStatus;
@@ -107,7 +108,7 @@ class FavoritePlace {
   }
 
   factory FavoritePlace.fromJson(Map<String, dynamic> json) {
-    final estCost = (json['est_cost'] as num).toInt();
+    final estCost = (json['est_cost'] as num?)?.toInt();
     final rawStatus = json['verification_status'] as String?;
     return FavoritePlace(
       placeId: json['place_id'] as String,
@@ -117,9 +118,9 @@ class FavoritePlace {
       budgetTier: BudgetTier.fromWire(json['budget_tier'] as String),
       currency: json['currency'] as String? ?? 'VND',
       estCost: estCost,
-      priceMin: (json['price_min'] as num?)?.toInt() ?? estCost,
-      priceMax: (json['price_max'] as num?)?.toInt() ?? estCost,
-      avgDurationMins: (json['avg_duration_mins'] as num).toInt(),
+      priceMin: (json['price_min'] as num?)?.toInt(),
+      priceMax: (json['price_max'] as num?)?.toInt(),
+      avgDurationMins: (json['avg_duration_mins'] as num?)?.toInt(),
       lat: (json['lat'] as num).toDouble(),
       lng: (json['lng'] as num).toDouble(),
       verificationStatus: rawStatus != null

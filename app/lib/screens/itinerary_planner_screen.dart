@@ -695,6 +695,8 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
             const Text('Ngân sách:'),
             const SizedBox(height: 6),
             SegmentedButton<BudgetMode>(
+              // The tick icon pushed labels onto two lines at 375dp; the fill already marks selection.
+              showSelectedIcon: false,
               segments: const [
                 ButtonSegment<BudgetMode>(
                   value: BudgetMode.saving,

@@ -79,6 +79,7 @@ async fn post_generate_returns_grounded_day_by_day_itinerary_for_da_lat() {
         json!({
             "destination_id": "da-lat",
             "days": 1,
+            "travelers": 1,
             "budget_mode": "saving",
             "preferences": ["good_food"]
         }),
@@ -198,6 +199,7 @@ async fn post_generate_recomputes_literal_est_cost_without_duplicating_day_place
         json!({
             "destination_id": test_dest,
             "days": 1,
+            "travelers": 1,
             "budget_mode": "saving",
             "preferences": []
         }),
@@ -207,10 +209,10 @@ async fn post_generate_recomputes_literal_est_cost_without_duplicating_day_place
     cleanup_test_destination(&pool, test_dest).await;
 
     assert_eq!(status, StatusCode::OK);
-    // Literal Place costs: food (40_000 + 35_000 = 75_000) + tickets (25_000) + lodging (300_000) = 400_000
-    // plus server-computed movement estimates between DB coordinates.
+    // Literal Place costs for 1 Traveler: food (40_000 + 35_000 = 75_000) + tickets (25_000) = 100_000;
+    // a 1-day trip stays no night, so no lodging. Plus server-computed movement between DB coordinates.
     let items = body["days"][0]["items"].as_array().unwrap();
-    assert_eq!(items.len(), 4);
+    assert_eq!(items.len(), 3);
     let movement_sum: i64 = items
         .iter()
         .map(|item| item["movement_est_cost"].as_i64().unwrap())
@@ -221,10 +223,10 @@ async fn post_generate_recomputes_literal_est_cost_without_duplicating_day_place
     );
     assert_eq!(body["days"][0]["cost_breakdown"]["food"], 75_000);
     assert_eq!(body["days"][0]["cost_breakdown"]["tickets"], 25_000);
-    assert_eq!(body["days"][0]["cost_breakdown"]["lodging"], 300_000);
+    assert_eq!(body["days"][0]["cost_breakdown"]["lodging"], 0);
     assert_eq!(body["days"][0]["cost_breakdown"]["movement"], movement_sum);
-    assert_eq!(body["days"][0]["day_est_cost"], 400_000 + movement_sum);
-    assert_eq!(body["total_est_cost"], 400_000 + movement_sum);
+    assert_eq!(body["days"][0]["day_est_cost"], 100_000 + movement_sum);
+    assert_eq!(body["total_est_cost"], 100_000 + movement_sum);
 }
 
 #[tokio::test]
@@ -388,7 +390,7 @@ async fn post_generate_keeps_preferences_separate_and_does_not_conflate_budget_t
         backend::build_router(pool.clone()),
         json!({
             "destination_id": "da-lat",
-            "days": 1,
+            "days": 2,
             "budget_mode": "saving",
             "preferences": ["lodging_quality", "rest"]
         }),
@@ -401,7 +403,7 @@ async fn post_generate_keeps_preferences_separate_and_does_not_conflate_budget_t
         backend::build_router(pool),
         json!({
             "destination_id": "da-lat",
-            "days": 1,
+            "days": 2,
             "budget_mode": "saving",
             "preferences": ["nice_views", "less_travel"]
         }),
@@ -445,6 +447,7 @@ async fn post_generate_attaches_grounded_review_summary_with_sources_for_da_lat(
         json!({
             "destination_id": "da-lat",
             "days": 1,
+            "travelers": 1,
             "budget_mode": "saving",
             "preferences": ["good_food"]
         }),

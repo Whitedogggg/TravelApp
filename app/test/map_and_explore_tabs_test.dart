@@ -565,6 +565,7 @@ void main() {
 
     // 1. Mutate Trang chủ state: choose BudgetMode comfort + Cảnh đẹp and generate Itinerary.
     await tester.tap(find.text('Thoải mái'));
+    await tester.ensureVisible(find.text('Cảnh đẹp'));
     await tester.tap(find.text('Cảnh đẹp'));
     await tester.ensureVisible(find.text('Tạo lịch trình'));
     await tester.tap(find.text('Tạo lịch trình'));

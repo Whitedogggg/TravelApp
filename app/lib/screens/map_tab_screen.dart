@@ -1,3 +1,4 @@
+import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:travelapp/models/destination.dart';
 import 'package:travelapp/models/itinerary.dart';
@@ -7,6 +8,7 @@ import 'package:travelapp/widgets/liquid_glass.dart';
 import 'package:travelapp/widgets/lottie_state_view.dart';
 import 'package:travelapp/widgets/map_canvas_projection.dart';
 import 'package:travelapp/widgets/place_summary_widgets.dart';
+import 'package:travelapp/widgets/tile_map.dart';
 
 enum _MapViewMode { itinerary, places }
 
@@ -84,12 +86,14 @@ class _MapTabScreenState extends State<MapTabScreen> {
   @override
   void didUpdateWidget(covariant MapTabScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final destinationChanged = widget.activeDestination.destinationId !=
+    final destinationChanged =
+        widget.activeDestination.destinationId !=
         oldWidget.activeDestination.destinationId;
     final focusChanged =
         widget.focusRequestVersion != oldWidget.focusRequestVersion ||
-            widget.focusedPlace?.placeId != oldWidget.focusedPlace?.placeId;
-    final itineraryChanged = widget.activeItinerary != oldWidget.activeItinerary;
+        widget.focusedPlace?.placeId != oldWidget.focusedPlace?.placeId;
+    final itineraryChanged =
+        widget.activeItinerary != oldWidget.activeItinerary;
     final becameActive = widget.isActive && !oldWidget.isActive;
 
     if (destinationChanged) {
@@ -105,7 +109,8 @@ class _MapTabScreenState extends State<MapTabScreen> {
     if (widget.isActive &&
         (becameActive ||
             destinationChanged ||
-            _loadedForDestinationId != widget.activeDestination.destinationId)) {
+            _loadedForDestinationId !=
+                widget.activeDestination.destinationId)) {
       _loadDestinationPlaces();
     }
   }
@@ -126,8 +131,9 @@ class _MapTabScreenState extends State<MapTabScreen> {
       return;
     }
 
-    _viewMode =
-        _hasMatchingItinerary ? _MapViewMode.itinerary : _MapViewMode.places;
+    _viewMode = _hasMatchingItinerary
+        ? _MapViewMode.itinerary
+        : _MapViewMode.places;
   }
 
   Future<void> _loadDestinationPlaces() async {
@@ -154,8 +160,9 @@ class _MapTabScreenState extends State<MapTabScreen> {
         targetDestinationId,
         offset: 0,
         limit: 50,
-        placeType:
-            _selectedPlaceTypes.length == 1 ? _selectedPlaceTypes.first : null,
+        placeType: _selectedPlaceTypes.length == 1
+            ? _selectedPlaceTypes.first
+            : null,
         budgetTier: _selectedBudgetTiers.length == 1
             ? _selectedBudgetTiers.first
             : null,
@@ -267,8 +274,9 @@ class _MapTabScreenState extends State<MapTabScreen> {
           children: [
             if (_generateError != null) ...[
               TintedGlassBanner(
-                backgroundColor:
-                    theme.colorScheme.errorContainer.withValues(alpha: 0.72),
+                backgroundColor: theme.colorScheme.errorContainer.withValues(
+                  alpha: 0.72,
+                ),
                 child: Text(
                   _generateError!,
                   style: TextStyle(color: theme.colorScheme.onErrorContainer),
@@ -313,8 +321,7 @@ class _MapTabScreenState extends State<MapTabScreen> {
                   state: LottieVisualState.loading,
                   size: 72,
                   title: 'Đang tải địa điểm...',
-                  subtitle:
-                      'Đang lấy danh sách địa điểm từ máy chủ.',
+                  subtitle: 'Đang lấy danh sách địa điểm từ máy chủ.',
                 ),
               )
             else if (_placesError != null && visiblePlaces.isEmpty)
@@ -346,8 +353,7 @@ class _MapTabScreenState extends State<MapTabScreen> {
                 child: LottieStateView(
                   state: LottieVisualState.empty,
                   title: 'Chưa có địa điểm khớp bộ lọc trên Bản đồ',
-                  subtitle:
-                      'Thử nới lỏng bộ lọc hoặc về Trang chủ để lập lịch trình.',
+                  subtitle: 'Thử nới lỏng bộ lọc hoặc về Trang chủ để lập lịch trình.',
                   action: OutlinedButton.icon(
                     onPressed: widget.onGoHome,
                     icon: const Icon(Icons.home_outlined),
@@ -511,27 +517,23 @@ class _MapTabScreenState extends State<MapTabScreen> {
             ),
           ],
           const SizedBox(height: 10),
-          MapCanvasBox(
-            canvasKey: const Key('destination-places-map-canvas'),
-            painterBuilder: (_, gridColor) =>
-                _DestinationGridPainter(gridColor: gridColor),
-            markersBuilder: (canvasSize) {
-              final offsets = projectGeoCoordinates(
-                places.map((p) => (p.lat, p.lng)).toList(),
-                canvasSize,
-              );
-              return [
-                for (var i = 0; i < places.length; i++)
-                  _buildPlacePin(
+          TileMapBox(
+            mapKey: const Key('destination-places-map-canvas'),
+            focus: widget.focusedPlace == null
+                ? null
+                : LatLng(widget.focusedPlace!.lat, widget.focusedPlace!.lng),
+            pins: [
+              for (final place in places)
+                TileMapPin(
+                  point: LatLng(place.lat, place.lng),
+                  child: _buildPlacePin(
                     context,
-                    places[i],
-                    offsets[i],
-                    isSelected: selectedPlace?.placeId == places[i].placeId,
-                    isFocused:
-                        widget.focusedPlace?.placeId == places[i].placeId,
+                    place,
+                    isSelected: selectedPlace?.placeId == place.placeId,
+                    isFocused: widget.focusedPlace?.placeId == place.placeId,
                   ),
-              ];
-            },
+                ),
+            ],
           ),
           const SizedBox(height: 10),
           if (selectedPlace == null)
@@ -547,8 +549,9 @@ class _MapTabScreenState extends State<MapTabScreen> {
               width: double.infinity,
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerHighest
-                    .withValues(alpha: 0.45),
+                color: theme.colorScheme.surfaceContainerHighest.withValues(
+                  alpha: 0.45,
+                ),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: PlaceSummaryHeaderAndMeta(place: selectedPlace),
@@ -560,74 +563,53 @@ class _MapTabScreenState extends State<MapTabScreen> {
 
   Widget _buildPlacePin(
     BuildContext context,
-    PlaceSummary place,
-    Offset offset, {
+    PlaceSummary place, {
     required bool isSelected,
     required bool isFocused,
   }) {
     final theme = Theme.of(context);
     final highlighted = isSelected || isFocused;
-    return Positioned(
-      left: offset.dx - 15,
-      top: offset.dy - 15,
-      child: GestureDetector(
-        key: Key('destination-place-marker-${place.placeId}'),
-        onTap: () {
-          setState(() {
-            _selectedPlaceId = place.placeId;
-          });
-        },
-        child: Container(
-          width: 30,
-          height: 30,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: highlighted
-                ? theme.colorScheme.secondary
-                : theme.colorScheme.primary,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: highlighted ? Colors.amberAccent : Colors.white,
-              width: highlighted ? 3 : 2,
+    return GestureDetector(
+      key: Key('destination-place-marker-${place.placeId}'),
+      onTap: () {
+        setState(() {
+          _selectedPlaceId = place.placeId;
+        });
+      },
+      child: Container(
+        width: 30,
+        height: 30,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: highlighted
+              ? theme.colorScheme.secondary
+              : theme.colorScheme.primary,
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: highlighted ? Colors.amberAccent : Colors.white,
+            width: highlighted ? 3 : 2,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: highlighted
+                  ? theme.colorScheme.secondary.withValues(alpha: 0.5)
+                  : Colors.black26,
+              blurRadius: highlighted ? 8 : 3,
+              offset: const Offset(0, 1),
             ),
-            boxShadow: [
-              BoxShadow(
-                color: highlighted
-                    ? theme.colorScheme.secondary.withValues(alpha: 0.5)
-                    : Colors.black26,
-                blurRadius: highlighted ? 8 : 3,
-                offset: const Offset(0, 1),
-              ),
-            ],
-          ),
-          child: Icon(
-            switch (place.placeType) {
-              PlaceType.eating => Icons.restaurant,
-              PlaceType.cafe => Icons.local_cafe,
-              PlaceType.lodging => Icons.hotel,
-              PlaceType.sightseeing => Icons.place,
-            },
-            size: 16,
-            color: Colors.white,
-          ),
+          ],
+        ),
+        child: Icon(
+          switch (place.placeType) {
+            PlaceType.eating => Icons.restaurant,
+            PlaceType.cafe => Icons.local_cafe,
+            PlaceType.lodging => Icons.hotel,
+            PlaceType.sightseeing => Icons.place,
+          },
+          size: 16,
+          color: Colors.white,
         ),
       ),
     );
-  }
-}
-
-class _DestinationGridPainter extends CustomPainter {
-  const _DestinationGridPainter({required this.gridColor});
-
-  final Color gridColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    paintMapGrid(canvas, size, gridColor);
-  }
-
-  @override
-  bool shouldRepaint(covariant _DestinationGridPainter oldDelegate) {
-    return oldDelegate.gridColor != gridColor;
   }
 }

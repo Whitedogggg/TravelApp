@@ -113,6 +113,7 @@ async fn slice_1_valid_structured_llm_selection_is_hydrated_from_db_and_recomput
         json!({
             "destination_id": "da-lat",
             "days": 1,
+            "travelers": 1,
             "budget_mode": "saving",
             "preferences": ["good_food"]
         }),
@@ -130,8 +131,8 @@ async fn slice_1_valid_structured_llm_selection_is_hydrated_from_db_and_recomput
         "dl-banh-mi-xiu-mai-bh",
         "dl-an-cafe",
         "dl-nem-nuong-ba-hung",
-        "dl-hostel-pho-nui",
     ];
+    // The LLM's night lodging on the last (only) day is dropped: a 1-day trip stays no night.
     let actual_ids: Vec<&str> = items
         .iter()
         .map(|item| item["place_id"].as_str().expect("place_id"))
@@ -157,16 +158,16 @@ async fn slice_1_valid_structured_llm_selection_is_hydrated_from_db_and_recomput
         assert!(item["review_summary"].is_object());
     }
 
-    // Recomputed literal Place costs: 0 + 30_000 + 45_000 + 55_000 + 280_000 = 410_000 + movement.
+    // Recomputed literal Place costs for 1 Traveler: 0 + 30_000 + 45_000 + 55_000 = 130_000 + movement.
     let movement_sum: i64 = items
         .iter()
         .map(|item| item["movement_est_cost"].as_i64().unwrap())
         .sum();
     assert_eq!(body["days"][0]["cost_breakdown"]["food"], 130_000);
     assert_eq!(body["days"][0]["cost_breakdown"]["tickets"], 0);
-    assert_eq!(body["days"][0]["cost_breakdown"]["lodging"], 280_000);
+    assert_eq!(body["days"][0]["cost_breakdown"]["lodging"], 0);
     assert_eq!(body["days"][0]["cost_breakdown"]["movement"], movement_sum);
-    assert_eq!(body["total_est_cost"], 410_000 + movement_sum);
+    assert_eq!(body["total_est_cost"], 130_000 + movement_sum);
 }
 
 #[tokio::test]
@@ -234,11 +235,7 @@ async fn slice_2_hallucinated_place_id_and_invented_fields_retry_once_then_succe
         .collect();
     assert_eq!(
         ids_a,
-        vec![
-            "dl-quang-truong-lam-vien",
-            "dl-banh-uot-long-ga-trang",
-            "dl-hostel-pho-nui"
-        ]
+        vec!["dl-quang-truong-lam-vien", "dl-banh-uot-long-ga-trang"]
     );
 
     // Case B: First response injects invented price/name fields (rejected by deny_unknown_fields),

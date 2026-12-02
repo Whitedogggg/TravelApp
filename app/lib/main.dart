@@ -6,6 +6,7 @@ import 'package:travelapp/services/itinerary_api_client.dart';
 import 'package:travelapp/services/itinerary_snapshot_store.dart';
 import 'package:travelapp/services/review_video_controller.dart';
 import 'package:travelapp/theme/app_theme.dart';
+import 'package:travelapp/widgets/tile_map.dart';
 
 void main() {
   runApp(const TravelApp());
@@ -21,6 +22,7 @@ class TravelApp extends StatelessWidget {
     this.snapshotStore,
     this.favoritePlacesStore,
     this.externalUrlLauncher,
+    this.mapTileSource,
   });
 
   final ItineraryApiClient? apiClient;
@@ -30,6 +32,7 @@ class TravelApp extends StatelessWidget {
   final ItinerarySnapshotStore? snapshotStore;
   final FavoritePlacesStore? favoritePlacesStore;
   final ExternalUrlLauncher? externalUrlLauncher;
+  final MapTileSource? mapTileSource;
 
   @override
   Widget build(BuildContext context) {
@@ -38,6 +41,10 @@ class TravelApp extends StatelessWidget {
       theme: AppTheme.auroraMist(),
       darkTheme: AppTheme.nightObsidian(),
       themeMode: ThemeMode.system,
+      builder: (context, child) => MapTileScope(
+        source: mapTileSource ?? const MapTileSource(),
+        child: child!,
+      ),
       home: TravelShell(
         apiClient: apiClient ?? HttpItineraryApiClient(),
         reviewsApiClient: reviewsApiClient,

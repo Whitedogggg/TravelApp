@@ -10,6 +10,7 @@ import 'package:travelapp/models/review_feed.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
 import 'package:travelapp/services/itinerary_snapshot_store.dart';
 import 'package:travelapp/widgets/itinerary_route_map.dart';
+import 'package:travelapp/widgets/liquid_glass_bottom_bar.dart';
 import 'package:travelapp/widgets/review_video_feed.dart';
 
 class _OfflineFailingApiClient
@@ -419,8 +420,17 @@ void main() {
         findsOneWidget,
       );
 
-      // Back returns cleanly to the reopened saved Itinerary without generating.
-      Navigator.of(tester.element(find.byType(ReviewVideoFeed))).pop();
+      // Network-needed state lives inside the Video tab (no pushed route).
+      expect(
+        tester
+            .widget<LiquidGlassBottomBar>(find.byType(LiquidGlassBottomBar))
+            .selectedTab,
+        TravelTab.video,
+      );
+      expect(find.byType(LiquidGlassBottomBar).hitTestable(), findsOneWidget);
+
+      // Back to Trang chủ: the reopened snapshot is still there, nothing generated.
+      await tester.tap(find.byKey(const ValueKey('shell-tab-Trang chủ')));
       await tester.pumpAndSettle();
 
       expect(find.byType(ReviewVideoFeed), findsNothing);

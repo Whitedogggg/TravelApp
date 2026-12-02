@@ -38,6 +38,7 @@ void main() {
     expect(request.toJson(), {
       'destination_id': 'da-lat',
       'days': 2,
+      'travelers': 2,
       'budget_mode': 'saving',
       'preferences': ['good_food', 'lodging_quality'],
     });
@@ -570,6 +571,71 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('itinerary-loading-skeleton')), findsNothing);
+  });
+
+  testWidgets(
+      'Traveler sets number of travelers; request carries it and totals read "cho N người" with disclaimer',
+      (WidgetTester tester) async {
+    final fakeClient = FakeItineraryApiClient(
+      response: const Itinerary(
+        destinationId: 'da-lat',
+        destinationName: 'Đà Lạt',
+        daysCount: 1,
+        travelers: 3,
+        budgetMode: BudgetMode.saving,
+        preferences: [],
+        currency: 'VND',
+        totalEstCost: 300000,
+        costBreakdown:
+            CostBreakdown(food: 300000, tickets: 0, movement: 0, lodging: 0),
+        estCostIsEstimate: true,
+        costLabel:
+            'Chi phí ước tính tham khảo, không phải giá cam kết. Tổng cho 3 người.',
+        days: [],
+      ),
+    );
+
+    await tester.pumpWidget(TravelApp(apiClient: fakeClient));
+    await tester.ensureVisible(find.text('2 người'));
+    await tester.tap(find.text('2 người'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('3 người').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Tạo lịch trình'));
+    await tester.tap(find.text('Tạo lịch trình'));
+    await tester.pumpAndSettle();
+
+    expect(fakeClient.lastRequest?.travelers, 3);
+    expect(fakeClient.lastRequest?.toJson()['travelers'], 3);
+    expect(
+      find.textContaining('Tổng dự kiến cho 3 người: 300.000 VND'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('không phải giá cam kết'), findsOneWidget);
+  });
+
+  test(
+      'Itinerary snapshot JSON round-trip keeps travelers; legacy snapshots default to 2',
+      () {
+    const itinerary = Itinerary(
+      destinationId: 'da-lat',
+      destinationName: 'Đà Lạt',
+      daysCount: 1,
+      travelers: 5,
+      budgetMode: BudgetMode.saving,
+      preferences: [],
+      currency: 'VND',
+      totalEstCost: 0,
+      costBreakdown: CostBreakdown(food: 0, tickets: 0, movement: 0, lodging: 0),
+      estCostIsEstimate: true,
+      costLabel: 'Chi phí ước tính tham khảo.',
+      days: [],
+    );
+    final json =
+        jsonDecode(jsonEncode(itinerary.toJson())) as Map<String, dynamic>;
+    expect(json['travelers'], 5);
+    expect(Itinerary.fromJson(json).travelers, 5);
+    expect(Itinerary.fromJson(json..remove('travelers')).travelers, 2);
   });
 }
 

@@ -118,7 +118,7 @@ class _SavedItinerariesScreenState extends State<SavedItinerariesScreen> {
     final theme = Theme.of(context);
     return Scaffold(
       backgroundColor: widget.embeddedInShell ? Colors.transparent : null,
-      appBar: AppBar(title: const Text('Itinerary đã lưu (Offline)')),
+      appBar: AppBar(title: const Text('Lịch trình đã lưu (Offline)')),
       body: _isLoading
           ? const Center(
               child: Padding(
@@ -154,7 +154,7 @@ class _SavedItinerariesScreenState extends State<SavedItinerariesScreen> {
                     const SizedBox(height: 16),
                     _buildSectionHeader(
                       theme,
-                      title: 'Itinerary đã lưu (${_snapshots.length})',
+                      title: 'Lịch trình đã lưu (${_snapshots.length})',
                       icon: Icons.map_outlined,
                     ),
                     const SizedBox(height: 8),
@@ -165,9 +165,9 @@ class _SavedItinerariesScreenState extends State<SavedItinerariesScreen> {
                           child: LottieStateView(
                             state: LottieVisualState.empty,
                             size: 72,
-                            title: 'Chưa có Itinerary nào được lưu offline.',
+                            title: 'Chưa có lịch trình nào được lưu offline.',
                             subtitle:
-                                'Lưu một Itinerary ở Trang chủ để mở lại khi không có mạng.',
+                                'Lưu một lịch trình ở Trang chủ để mở lại khi không có mạng.',
                           ),
                         ),
                       )
@@ -182,7 +182,7 @@ class _SavedItinerariesScreenState extends State<SavedItinerariesScreen> {
                     const SizedBox(height: 16),
                     _buildSectionHeader(
                       theme,
-                      title: 'Place yêu thích đã lưu (${_favorites.length})',
+                      title: 'Địa điểm yêu thích đã lưu (${_favorites.length})',
                       icon: Icons.favorite_outline_rounded,
                     ),
                     const SizedBox(height: 8),
@@ -194,9 +194,9 @@ class _SavedItinerariesScreenState extends State<SavedItinerariesScreen> {
                             state: LottieVisualState.empty,
                             size: 72,
                             title:
-                                'Chưa có Place yêu thích nào được lưu offline.',
+                                'Chưa có địa điểm yêu thích nào được lưu offline.',
                             subtitle:
-                                'Nhấn biểu tượng yêu thích trên Trang chủ để lưu Place dùng khi không có mạng.',
+                                'Nhấn biểu tượng yêu thích trên Trang chủ để lưu địa điểm dùng khi không có mạng.',
                           ),
                         ),
                       )
@@ -227,8 +227,8 @@ class _SavedItinerariesScreenState extends State<SavedItinerariesScreen> {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Các snapshot lưu cục bộ trên thiết bị (không đồng bộ máy chủ trong MVP). '
-              'Bạn có thể mở lại Itinerary và xem các Place yêu thích offline mà không gọi AI; '
+              'Các bản lưu nằm trên thiết bị (không đồng bộ máy chủ trong MVP). '
+              'Bạn có thể mở lại lịch trình và xem các địa điểm yêu thích offline mà không gọi AI; '
               'Video Review và dữ liệu trực tiếp cần kết nối mạng.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSecondaryContainer,
@@ -282,7 +282,7 @@ class _SavedItinerariesScreenState extends State<SavedItinerariesScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'BudgetMode: ${trip.budgetMode.wireValue} • '
+                    'Ngân sách: ${trip.budgetMode.displayLabel} • '
                     '${formatCurrency(trip.totalEstCost, trip.currency)}',
                     style: theme.textTheme.bodyMedium,
                   ),
@@ -300,7 +300,7 @@ class _SavedItinerariesScreenState extends State<SavedItinerariesScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
-                  tooltip: 'Xoá snapshot',
+                  tooltip: 'Xoá bản lưu',
                   onPressed: () => _deleteSnapshot(snapshot.snapshotId),
                   icon: const Icon(Icons.delete_outline),
                 ),
@@ -343,7 +343,7 @@ class _SavedItinerariesScreenState extends State<SavedItinerariesScreen> {
                 const SizedBox(height: 4),
                 Text(
                   '${place.destinationName != null ? '${place.destinationName} • ' : ''}'
-                  '${place.placeType.wireValue} • BudgetTier: ${place.budgetTier.wireValue}',
+                  '${place.placeType.displayLabel} • ${place.budgetTier.priceLabel}',
                   style: theme.textTheme.bodySmall,
                 ),
                 const SizedBox(height: 2),
@@ -351,20 +351,13 @@ class _SavedItinerariesScreenState extends State<SavedItinerariesScreen> {
                   priceAndDuration,
                   style: theme.textTheme.bodySmall,
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  '(${place.lat.toStringAsFixed(4)}, ${place.lng.toStringAsFixed(4)})',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
                 const SizedBox(height: 6),
                 VerificationStatusPill(status: place.verificationStatus),
               ],
             ),
           ),
           IconButton(
-            tooltip: 'Bỏ lưu Place yêu thích',
+            tooltip: 'Bỏ lưu địa điểm yêu thích',
             onPressed: () => _removeFavorite(place.placeId),
             icon: const Icon(Icons.delete_outline),
           ),

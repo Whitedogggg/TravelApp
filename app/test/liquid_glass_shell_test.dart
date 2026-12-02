@@ -286,9 +286,9 @@ void main() {
     }
 
     // Mutate state on Trang chủ: switch BudgetMode to comfort and generate Itinerary.
-    await tester.tap(find.text('Thoải mái (comfort)'));
-    await tester.ensureVisible(find.text('Tạo Itinerary'));
-    await tester.tap(find.text('Tạo Itinerary'));
+    await tester.tap(find.text('Thoải mái'));
+    await tester.ensureVisible(find.text('Tạo lịch trình'));
+    await tester.tap(find.text('Tạo lịch trình'));
     await tester.pumpAndSettle();
 
     expect(find.text('Hồ Xuân Hương'), findsOneWidget);
@@ -297,7 +297,7 @@ void main() {
     await tester.tap(find.text('Bản đồ'));
     await tester.pumpAndSettle();
     expect(find.text('Bản đồ • Đà Lạt'), findsOneWidget);
-    await tester.tap(find.text('Ngày 1 (1 Place)'));
+    await tester.tap(find.text('Ngày 1 (1 địa điểm)'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Video'));
@@ -306,16 +306,16 @@ void main() {
 
     await tester.tap(find.text('Khám phá'));
     await tester.pumpAndSettle();
-    expect(find.text('Khám phá Destination'), findsOneWidget);
+    expect(find.text('Khám phá điểm đến'), findsOneWidget);
 
     await tester.tap(find.text('Đã lưu'));
     await tester.pumpAndSettle();
-    expect(find.text('Itinerary đã lưu (Offline)'), findsOneWidget);
+    expect(find.text('Lịch trình đã lưu (Offline)'), findsOneWidget);
 
     await tester.tap(find.text('Bản đồ'));
     await tester.pumpAndSettle();
     final day1Chip = tester.widget<ChoiceChip>(
-      find.widgetWithText(ChoiceChip, 'Ngày 1 (1 Place)'),
+      find.widgetWithText(ChoiceChip, 'Ngày 1 (1 địa điểm)'),
     );
     expect(day1Chip.selected, isTrue);
 
@@ -324,7 +324,7 @@ void main() {
 
     // State on Trang chủ is preserved across switches.
     expect(find.text('Hồ Xuân Hương'), findsOneWidget);
-    expect(find.textContaining('BudgetMode: comfort'), findsOneWidget);
+    expect(find.textContaining('Ngân sách: Thoải mái'), findsOneWidget);
     expect(apiClient.generateCalls, 1);
 
     // Verify StaggeredEntrance controller disposal with animations enabled.

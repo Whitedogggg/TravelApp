@@ -273,11 +273,11 @@ void main() {
 
     await tester.tap(find.byType(DropdownButtonFormField<String>));
     await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('Hà Nội (11 Place • 0/6 kiểm chứng)').last);
+    await tester.tap(find.textContaining('Hà Nội (11 địa điểm • 0/6 kiểm chứng)').last);
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Tạo Itinerary'));
-    await tester.tap(find.text('Tạo Itinerary'));
+    await tester.ensureVisible(find.text('Tạo lịch trình'));
+    await tester.tap(find.text('Tạo lịch trình'));
     await tester.pumpAndSettle();
 
     expect(itineraryClient.lastRequest?.destinationId, 'ha-noi');
@@ -324,11 +324,11 @@ void main() {
 
     await tester.tap(find.byType(DropdownButtonFormField<String>));
     await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('Đà Nẵng (0 Place').last);
+    await tester.tap(find.textContaining('Đà Nẵng (0 địa điểm').last);
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Tạo Itinerary'));
-    await tester.tap(find.text('Tạo Itinerary'));
+    await tester.ensureVisible(find.text('Tạo lịch trình'));
+    await tester.tap(find.text('Tạo lịch trình'));
     await tester.pumpAndSettle();
 
     expect(itineraryClient.lastRequest?.destinationId, 'da-nang');
@@ -516,17 +516,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Tải thêm Destination (2)'), findsOneWidget);
-    await tester.tap(find.text('Tải thêm Destination (2)'));
+    expect(find.text('Tải thêm điểm đến (2)'), findsOneWidget);
+    await tester.tap(find.text('Tải thêm điểm đến (2)'));
     await tester.pumpAndSettle();
 
     expect(destinationsClient.destinationRequests, [(0, 20), (1, 1)]);
-    expect(find.text('Tải thêm Destination (2)'), findsNothing);
+    expect(find.text('Tải thêm điểm đến (2)'), findsNothing);
 
-    await tester.tap(find.text('Xem Place đã lập chỉ mục'));
+    await tester.tap(find.text('Xem các địa điểm'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Place đã lập chỉ mục • Đà Lạt'), findsOneWidget);
+    expect(find.text('Địa điểm • Đà Lạt'), findsOneWidget);
     expect(find.textContaining('Một số Place chưa kiểm chứng.'), findsOneWidget);
     expect(find.text('Bánh Mì Xíu Mại Bé Linh'), findsOneWidget);
     expect(find.text('Đã kiểm chứng'), findsOneWidget);

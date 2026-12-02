@@ -347,7 +347,20 @@ async fn generate_itinerary(
             .collect(),
     };
 
-    let (destination_name, places) = fetch_destination_places(&state.pool, &filter).await?;
+    let (destination_name, mut places) = fetch_destination_places(&state.pool, &filter).await?;
+    // Hard lodging filter before both the deterministic planner and the LLM candidate set, so
+    // the LLM validator rejects any wrong-tier lodging as an unknown place_id and falls back.
+    let had_lodging = places.iter().any(|p| p.place_type == PlaceType::Lodging);
+    places.retain(|p| {
+        p.place_type != PlaceType::Lodging || payload.budget_mode.allows_lodging_tier(p.budget_tier)
+    });
+    if had_lodging && payload.days > 1 && !places.iter().any(|p| p.place_type == PlaceType::Lodging)
+    {
+        return Err(ApiError::NotFound(format!(
+            "No lodging matching budget_mode '{}' is available for Destination '{destination_id}' with the selected filters",
+            payload.budget_mode.as_wire()
+        )));
+    }
     let (mut itinerary, cacheable) = generate_grounded_itinerary_with_llm(
         state.llm.as_ref(),
         &payload,

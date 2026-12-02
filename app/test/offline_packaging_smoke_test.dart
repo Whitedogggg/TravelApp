@@ -290,8 +290,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.text('Tạo Itinerary'));
-      await tester.tap(find.text('Tạo Itinerary'));
+      await tester.ensureVisible(find.text('Tạo lịch trình'));
+      await tester.tap(find.text('Tạo lịch trình'));
       await tester.pumpAndSettle();
       expect(onlineClient.generateCalls, 1);
 
@@ -318,7 +318,7 @@ void main() {
 
       // DestinationsApiClient failed in initState, yet planner keeps offline fallback list cleanly.
       expect(offlineClient.destinationsCalls, 1);
-      expect(find.textContaining('Đà Lạt (0 Place'), findsOneWidget);
+      expect(find.textContaining('Đà Lạt (0 địa điểm'), findsOneWidget);
       expect(find.text('(1)'), findsOneWidget);
 
       await tester.tap(find.text('Đã lưu'));
@@ -333,7 +333,7 @@ void main() {
 
       // Verify saved Hà Nội Itinerary, BudgetMode, CostBreakdown, estCost, Review summaries, and route map.
       expect(find.text('Hà Nội • 2 ngày'), findsOneWidget);
-      expect(find.textContaining('BudgetMode: saving'), findsOneWidget);
+      expect(find.textContaining('Ngân sách: Tiết kiệm'), findsOneWidget);
       expect(find.textContaining('455.000 VND'), findsOneWidget);
       expect(find.textContaining('105.000 VND'), findsOneWidget);
       expect(find.textContaining('50.000 VND'), findsWidgets);
@@ -406,7 +406,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.textContaining('Phạm vi offline chỉ hỗ trợ Itinerary đã lưu trên thiết bị'),
+        find.textContaining('Phạm vi offline chỉ hỗ trợ lịch trình đã lưu trên thiết bị'),
         findsOneWidget,
       );
       expect(find.text('Thử lại'), findsOneWidget);
@@ -435,7 +435,7 @@ void main() {
 
       expect(find.byType(ReviewVideoFeed), findsNothing);
       expect(find.text('Hà Nội • 2 ngày'), findsOneWidget);
-      expect(find.textContaining('Đang xem snapshot offline'), findsOneWidget);
+      expect(find.textContaining('Đang xem bản lưu offline'), findsOneWidget);
       expect(offlineClient.generateCalls, 0);
     },
   );
@@ -485,8 +485,8 @@ void main() {
       expectNoAuthOrSyncControls();
 
       // Generate & save locally.
-      await tester.ensureVisible(find.text('Tạo Itinerary'));
-      await tester.tap(find.text('Tạo Itinerary'));
+      await tester.ensureVisible(find.text('Tạo lịch trình'));
+      await tester.tap(find.text('Tạo lịch trình'));
       await tester.pumpAndSettle();
 
       await tester.ensureVisible(find.text('Lưu offline'));
@@ -508,7 +508,7 @@ void main() {
 
       expectNoAuthOrSyncControls();
       expect(
-        find.textContaining('Các snapshot lưu cục bộ trên thiết bị (không đồng bộ máy chủ trong MVP)'),
+        find.textContaining('Các bản lưu nằm trên thiết bị (không đồng bộ máy chủ trong MVP)'),
         findsOneWidget,
       );
 

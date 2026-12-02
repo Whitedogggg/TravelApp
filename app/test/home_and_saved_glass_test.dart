@@ -213,12 +213,12 @@ void main() {
       expect(emptyLottie.animate, isFalse);
 
       // Trigger generation -> Lottie loading state + honest pre-indexed copy.
-      await tester.ensureVisible(find.text('Tạo Itinerary'));
-      await tester.tap(find.text('Tạo Itinerary'));
+      await tester.ensureVisible(find.text('Tạo lịch trình'));
+      await tester.tap(find.text('Tạo lịch trình'));
       await tester.pump();
 
       expect(
-        find.text('Đang lập Itinerary từ dữ liệu Place và Review đã lập chỉ mục...'),
+        find.text('Đang lập lịch trình từ địa điểm và Review đã thu thập...'),
         findsOneWidget,
       );
       expect(find.byKey(const Key('itinerary-loading-skeleton')), findsOneWidget);
@@ -232,8 +232,8 @@ void main() {
 
       // Staggered reveals + preserved BudgetMode, BudgetTier, CostBreakdown, est_cost disclaimer, and Chưa kiểm chứng badge.
       expect(find.byType(StaggeredEntrance), findsWidgets);
-      expect(find.textContaining('BudgetMode: saving'), findsOneWidget);
-      expect(find.textContaining('Mức giá Place: saving'), findsOneWidget);
+      expect(find.textContaining('Ngân sách: Tiết kiệm'), findsOneWidget);
+      expect(find.textContaining('Mức giá: Rẻ'), findsOneWidget);
       expect(find.textContaining('Ăn uống: 40.000 VND'), findsWidgets);
       expect(find.textContaining('Chi phí ước tính tham khảo'), findsOneWidget);
       expect(find.text('Chưa kiểm chứng'), findsOneWidget);
@@ -248,7 +248,7 @@ void main() {
       );
       expect(savedView.state, LottieVisualState.savedOffline);
       expect(find.text('Lưu offline thành công'), findsOneWidget);
-      expect(find.textContaining('Đã lưu snapshot'), findsOneWidget);
+      expect(find.textContaining('Đã lưu lịch trình'), findsOneWidget);
     },
   );
 
@@ -268,8 +268,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.text('Tạo Itinerary'));
-      await tester.tap(find.text('Tạo Itinerary'));
+      await tester.ensureVisible(find.text('Tạo lịch trình'));
+      await tester.tap(find.text('Tạo lịch trình'));
       await tester.pumpAndSettle();
       expect(onlineClient.generateCalls, 1);
 
@@ -324,14 +324,14 @@ void main() {
       expect(find.textContaining('25.000 VND – 45.000 VND'), findsOneWidget);
 
       // Remove favorite Place cleanly.
-      final removeFav = find.byTooltip('Bỏ lưu Place yêu thích');
+      final removeFav = find.byTooltip('Bỏ lưu địa điểm yêu thích');
       await tester.ensureVisible(removeFav);
       await tester.tap(removeFav);
       await tester.pumpAndSettle();
 
       expect(find.text('Bánh Mì Xíu Mại Bé Linh'), findsNothing);
       expect(
-        find.text('Chưa có Place yêu thích nào được lưu offline.'),
+        find.text('Chưa có địa điểm yêu thích nào được lưu offline.'),
         findsOneWidget,
       );
       expect(find.text('(1)'), findsOneWidget);
@@ -347,7 +347,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(offlineClient.generateCalls, 0);
-      expect(find.textContaining('Đang xem snapshot offline'), findsOneWidget);
+      expect(find.textContaining('Đang xem bản lưu offline'), findsOneWidget);
       expect(find.text('Vườn Hoa Thành Phố'), findsOneWidget);
     },
   );
@@ -373,8 +373,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.text('Tạo Itinerary'));
-      await tester.tap(find.text('Tạo Itinerary'));
+      await tester.ensureVisible(find.text('Tạo lịch trình'));
+      await tester.tap(find.text('Tạo lịch trình'));
       await tester.pump();
 
       final sampleContext = tester.element(find.byType(Scaffold).first);
@@ -386,8 +386,8 @@ void main() {
       expect(find.byKey(const ValueKey('itinerary-result-1')), findsOneWidget);
 
       // Regenerating Itinerary bumps revision key so StaggeredEntrance replays cleanly.
-      await tester.ensureVisible(find.text('Tạo Itinerary'));
-      await tester.tap(find.text('Tạo Itinerary'));
+      await tester.ensureVisible(find.text('Tạo lịch trình'));
+      await tester.tap(find.text('Tạo lịch trình'));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('itinerary-result-2')), findsOneWidget);
 

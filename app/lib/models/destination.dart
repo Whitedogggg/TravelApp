@@ -31,7 +31,7 @@ class DestinationSummary {
   final int unverifiedReviewCount;
 
   String get displayLabel =>
-      '$name ($placeCount Place • $verifiedReviewCount/${verifiedReviewCount + unverifiedReviewCount} kiểm chứng)';
+      '$name ($placeCount địa điểm • $verifiedReviewCount/${verifiedReviewCount + unverifiedReviewCount} kiểm chứng)';
 
   factory DestinationSummary.fromJson(Map<String, dynamic> json) {
     return DestinationSummary(

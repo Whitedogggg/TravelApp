@@ -14,6 +14,7 @@ const DEFAULT_MAX_ENTRIES: usize = 256;
 pub struct NormalizedTemplateKey {
     pub destination_id: String,
     pub days: u8,
+    pub travelers: u8,
     pub budget_mode: BudgetMode,
     pub preferences: Vec<String>,
     pub radius_meters_rounded: Option<i64>,
@@ -30,6 +31,7 @@ impl NormalizedTemplateKey {
         Self {
             destination_id: request.destination_id.trim().to_string(),
             days: request.days,
+            travelers: request.travelers,
             budget_mode: request.budget_mode,
             preferences: sanitize_preferences(&request.preferences),
             radius_meters_rounded: request.radius_km.map(|r| (r * 1000.0).round() as i64),

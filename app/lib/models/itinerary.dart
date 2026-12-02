@@ -84,11 +84,11 @@ enum MovementMode {
   final String wireValue;
 
   static MovementMode fromWire(String raw) => _parseWireEnum(
-        MovementMode.values,
-        (m) => m.wireValue,
-        raw,
-        'MovementMode',
-      );
+    MovementMode.values,
+    (m) => m.wireValue,
+    raw,
+    'MovementMode',
+  );
 }
 
 enum ReviewVerificationStatus {
@@ -99,18 +99,15 @@ enum ReviewVerificationStatus {
   final String wireValue;
 
   static ReviewVerificationStatus fromWire(String raw) => _parseWireEnum(
-        ReviewVerificationStatus.values,
-        (s) => s.wireValue,
-        raw,
-        'ReviewVerificationStatus',
-      );
+    ReviewVerificationStatus.values,
+    (s) => s.wireValue,
+    raw,
+    'ReviewVerificationStatus',
+  );
 }
 
 class ReviewSource {
-  const ReviewSource({
-    required this.sourceUrl,
-    required this.attribution,
-  });
+  const ReviewSource({required this.sourceUrl, required this.attribution});
 
   final String sourceUrl;
   final String attribution;
@@ -123,9 +120,9 @@ class ReviewSource {
   }
 
   Map<String, dynamic> toJson() => {
-        'source_url': sourceUrl,
-        'attribution': attribution,
-      };
+    'source_url': sourceUrl,
+    'attribution': attribution,
+  };
 }
 
 class PlaceReviewSummary {
@@ -170,14 +167,14 @@ class PlaceReviewSummary {
   }
 
   Map<String, dynamic> toJson() => {
-        'summary': summary,
-        'chunk_count': chunkCount,
-        'highlighted_foods': highlightedFoods,
-        'cost_tips': costTips,
-        'experience_notes': experienceNotes,
-        'verification_status': verificationStatus.wireValue,
-        'sources': sources.map((src) => src.toJson()).toList(),
-      };
+    'summary': summary,
+    'chunk_count': chunkCount,
+    'highlighted_foods': highlightedFoods,
+    'cost_tips': costTips,
+    'experience_notes': experienceNotes,
+    'verification_status': verificationStatus.wireValue,
+    'sources': sources.map((src) => src.toJson()).toList(),
+  };
 }
 
 class CostBreakdown {
@@ -205,17 +202,21 @@ class CostBreakdown {
   }
 
   Map<String, dynamic> toJson() => {
-        'food': food,
-        'tickets': tickets,
-        'movement': movement,
-        'lodging': lodging,
-      };
+    'food': food,
+    'tickets': tickets,
+    'movement': movement,
+    'lodging': lodging,
+  };
 }
+
+/// Server default when a request omits `travelers`; also used for legacy snapshots.
+const int defaultTravelers = 2;
 
 class GenerateItineraryRequest {
   const GenerateItineraryRequest({
     required this.destinationId,
     required this.days,
+    this.travelers = defaultTravelers,
     required this.budgetMode,
     this.preferences = const [],
     this.radiusKm,
@@ -225,6 +226,7 @@ class GenerateItineraryRequest {
 
   final String destinationId;
   final int days;
+  final int travelers;
   final BudgetMode budgetMode;
   final List<String> preferences;
   final double? radiusKm;
@@ -232,16 +234,17 @@ class GenerateItineraryRequest {
   final List<BudgetTier> budgetTiers;
 
   Map<String, dynamic> toJson() => {
-        'destination_id': destinationId,
-        'days': days,
-        'budget_mode': budgetMode.wireValue,
-        'preferences': preferences,
-        if (radiusKm != null) 'radius_km': radiusKm,
-        if (placeTypes.isNotEmpty)
-          'place_types': placeTypes.map((type) => type.wireValue).toList(),
-        if (budgetTiers.isNotEmpty)
-          'budget_tiers': budgetTiers.map((tier) => tier.wireValue).toList(),
-      };
+    'destination_id': destinationId,
+    'days': days,
+    'travelers': travelers,
+    'budget_mode': budgetMode.wireValue,
+    'preferences': preferences,
+    if (radiusKm != null) 'radius_km': radiusKm,
+    if (placeTypes.isNotEmpty)
+      'place_types': placeTypes.map((type) => type.wireValue).toList(),
+    if (budgetTiers.isNotEmpty)
+      'budget_tiers': budgetTiers.map((tier) => tier.wireValue).toList(),
+  };
 }
 
 class ItineraryItem {
@@ -301,35 +304,36 @@ class ItineraryItem {
       priceMin: (json['price_min'] as num?)?.toInt() ?? estCost,
       priceMax: (json['price_max'] as num?)?.toInt() ?? estCost,
       movementEstCost: (json['movement_est_cost'] as num?)?.toInt() ?? 0,
-      movementMode:
-          rawMovement != null ? MovementMode.fromWire(rawMovement) : MovementMode.none,
+      movementMode: rawMovement != null
+          ? MovementMode.fromWire(rawMovement)
+          : MovementMode.none,
       distanceFromPrevKm: (json['distance_from_prev_km'] as num?)?.toDouble(),
       clusterId: (json['cluster_id'] as num?)?.toInt(),
-      reviewSummary:
-          rawReview != null ? PlaceReviewSummary.fromJson(rawReview) : null,
+      reviewSummary: rawReview != null
+          ? PlaceReviewSummary.fromJson(rawReview)
+          : null,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'order': order,
-        'time_slot': timeSlot.wireValue,
-        'place_id': placeId,
-        'name': name,
-        'place_type': placeType.wireValue,
-        'budget_tier': budgetTier.wireValue,
-        'lat': lat,
-        'lng': lng,
-        'avg_duration_mins': avgDurationMins,
-        'est_cost': estCost,
-        'price_min': priceMin,
-        'price_max': priceMax,
-        'movement_est_cost': movementEstCost,
-        'movement_mode': movementMode.wireValue,
-        if (distanceFromPrevKm != null)
-          'distance_from_prev_km': distanceFromPrevKm,
-        if (clusterId != null) 'cluster_id': clusterId,
-        if (reviewSummary != null) 'review_summary': reviewSummary!.toJson(),
-      };
+    'order': order,
+    'time_slot': timeSlot.wireValue,
+    'place_id': placeId,
+    'name': name,
+    'place_type': placeType.wireValue,
+    'budget_tier': budgetTier.wireValue,
+    'lat': lat,
+    'lng': lng,
+    'avg_duration_mins': avgDurationMins,
+    'est_cost': estCost,
+    'price_min': priceMin,
+    'price_max': priceMax,
+    'movement_est_cost': movementEstCost,
+    'movement_mode': movementMode.wireValue,
+    if (distanceFromPrevKm != null) 'distance_from_prev_km': distanceFromPrevKm,
+    if (clusterId != null) 'cluster_id': clusterId,
+    if (reviewSummary != null) 'review_summary': reviewSummary!.toJson(),
+  };
 }
 
 class ItineraryDay {
@@ -360,11 +364,11 @@ class ItineraryDay {
   }
 
   Map<String, dynamic> toJson() => {
-        'day_number': dayNumber,
-        'day_est_cost': dayEstCost,
-        'cost_breakdown': costBreakdown.toJson(),
-        'items': items.map((item) => item.toJson()).toList(),
-      };
+    'day_number': dayNumber,
+    'day_est_cost': dayEstCost,
+    'cost_breakdown': costBreakdown.toJson(),
+    'items': items.map((item) => item.toJson()).toList(),
+  };
 }
 
 class Itinerary {
@@ -372,6 +376,7 @@ class Itinerary {
     required this.destinationId,
     required this.destinationName,
     required this.daysCount,
+    this.travelers = defaultTravelers,
     required this.budgetMode,
     required this.preferences,
     required this.currency,
@@ -386,6 +391,7 @@ class Itinerary {
   final String destinationId;
   final String destinationName;
   final int daysCount;
+  final int travelers;
   final BudgetMode budgetMode;
   final List<String> preferences;
   final String currency;
@@ -403,6 +409,7 @@ class Itinerary {
       destinationId: json['destination_id'] as String,
       destinationName: json['destination_name'] as String,
       daysCount: (json['days_count'] as num).toInt(),
+      travelers: (json['travelers'] as num?)?.toInt() ?? defaultTravelers,
       budgetMode: BudgetMode.fromWire(json['budget_mode'] as String),
       preferences: rawPrefs.map((pref) => pref as String).toList(),
       currency: json['currency'] as String,
@@ -411,7 +418,8 @@ class Itinerary {
         (json['cost_breakdown'] as Map<String, dynamic>?) ?? const {},
       ),
       estCostIsEstimate: json['est_cost_is_estimate'] as bool? ?? true,
-      costLabel: json['cost_label'] as String? ??
+      costLabel:
+          json['cost_label'] as String? ??
           'Chi phí ước tính tham khảo, không phải giá cam kết.',
       sourceQualityNote: json['source_quality_note'] as String?,
       days: rawDays
@@ -421,20 +429,20 @@ class Itinerary {
   }
 
   Map<String, dynamic> toJson() => {
-        'destination_id': destinationId,
-        'destination_name': destinationName,
-        'days_count': daysCount,
-        'budget_mode': budgetMode.wireValue,
-        'preferences': preferences,
-        'currency': currency,
-        'total_est_cost': totalEstCost,
-        'cost_breakdown': costBreakdown.toJson(),
-        'est_cost_is_estimate': estCostIsEstimate,
-        'cost_label': costLabel,
-        if (sourceQualityNote != null)
-          'source_quality_note': sourceQualityNote,
-        'days': days.map((day) => day.toJson()).toList(),
-      };
+    'destination_id': destinationId,
+    'destination_name': destinationName,
+    'days_count': daysCount,
+    'travelers': travelers,
+    'budget_mode': budgetMode.wireValue,
+    'preferences': preferences,
+    'currency': currency,
+    'total_est_cost': totalEstCost,
+    'cost_breakdown': costBreakdown.toJson(),
+    'est_cost_is_estimate': estCostIsEstimate,
+    'cost_label': costLabel,
+    if (sourceQualityNote != null) 'source_quality_note': sourceQualityNote,
+    'days': days.map((day) => day.toJson()).toList(),
+  };
 }
 
 String formatCurrency(int amount, String currency) {

@@ -39,6 +39,7 @@ impl FromRef<AppState> for PgPool {
 
 pub const DEFAULT_DATABASE_URL: &str = "postgres://postgres@127.0.0.1:5433/travelapp";
 const MAX_ITINERARY_DAYS: u8 = 14;
+const MAX_TRAVELERS: u8 = 20;
 const MAX_RADIUS_KM: f64 = 500.0;
 
 struct PlaceQueryFilter<'a> {
@@ -315,6 +316,11 @@ async fn generate_itinerary(
     if payload.days == 0 || payload.days > MAX_ITINERARY_DAYS {
         return Err(ApiError::BadRequest(format!(
             "days must be between 1 and {MAX_ITINERARY_DAYS}"
+        )));
+    }
+    if payload.travelers == 0 || payload.travelers > MAX_TRAVELERS {
+        return Err(ApiError::BadRequest(format!(
+            "travelers must be between 1 and {MAX_TRAVELERS}"
         )));
     }
 

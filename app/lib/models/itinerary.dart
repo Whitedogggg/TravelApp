@@ -254,6 +254,7 @@ class ItineraryItem {
   const ItineraryItem({
     required this.order,
     required this.timeSlot,
+    this.startTime,
     required this.placeId,
     required this.name,
     required this.placeType,
@@ -273,6 +274,9 @@ class ItineraryItem {
 
   final int order;
   final TimeSlot timeSlot;
+
+  /// Local "HH:MM" start computed by the server; null in legacy snapshots.
+  final String? startTime;
   final String placeId;
   final String name;
   final PlaceType placeType;
@@ -296,6 +300,7 @@ class ItineraryItem {
     return ItineraryItem(
       order: (json['order'] as num).toInt(),
       timeSlot: TimeSlot.fromWire(json['time_slot'] as String),
+      startTime: json['start_time'] as String?,
       placeId: json['place_id'] as String,
       name: json['name'] as String,
       placeType: PlaceType.fromWire(json['place_type'] as String),
@@ -319,6 +324,7 @@ class ItineraryItem {
   Map<String, dynamic> toJson() => {
         'order': order,
         'time_slot': timeSlot.wireValue,
+        if (startTime != null) 'start_time': startTime,
         'place_id': placeId,
         'name': name,
         'place_type': placeType.wireValue,

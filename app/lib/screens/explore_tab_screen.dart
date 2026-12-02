@@ -307,7 +307,7 @@ class _ExploreTabScreenState extends State<ExploreTabScreen> {
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      appBar: AppBar(title: const Text('Khám phá Destination')),
+      appBar: AppBar(title: const Text('Khám phá điểm đến')),
       body: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(
           16,
@@ -322,7 +322,7 @@ class _ExploreTabScreenState extends State<ExploreTabScreen> {
               children: [
                 Expanded(
                   child: Text(
-                    'Destination Việt Nam ($destCountLabel)',
+                    'Điểm đến Việt Nam ($destCountLabel)',
                     style: theme.textTheme.titleMedium,
                   ),
                 ),
@@ -348,8 +348,8 @@ class _ExploreTabScreenState extends State<ExploreTabScreen> {
                   icon: const Icon(Icons.expand_more, size: 18),
                   label: Text(
                     _isLoadingMoreDestinations
-                        ? 'Đang tải Destination...'
-                        : 'Tải thêm Destination ($_destinationsTotalCount)',
+                        ? 'Đang tải điểm đến...'
+                        : 'Tải thêm điểm đến ($_destinationsTotalCount)',
                   ),
                 ),
               ),
@@ -375,8 +375,8 @@ class _ExploreTabScreenState extends State<ExploreTabScreen> {
                 child: const LottieStateView(
                   state: LottieVisualState.loading,
                   size: 72,
-                  title: 'Đang tải Place đã lập chỉ mục...',
-                  subtitle: 'Đang truy vấn dữ liệu Destination từ máy chủ.',
+                  title: 'Đang tải địa điểm...',
+                  subtitle: 'Đang lấy dữ liệu điểm đến từ máy chủ.',
                 ),
               )
             else if (widget.destinationsApiClient == null ||
@@ -384,9 +384,9 @@ class _ExploreTabScreenState extends State<ExploreTabScreen> {
               GlassSurface(
                 child: LottieStateView(
                   state: LottieVisualState.empty,
-                  title: 'Cần kết nối mạng để tải danh sách Place',
+                  title: 'Cần kết nối mạng để tải danh sách địa điểm',
                   subtitle: _placesError ??
-                      'Kết nối mạng để duyệt Place theo PlaceType, BudgetTier và xem Review.',
+                      'Kết nối mạng để duyệt địa điểm theo loại, mức giá và xem Review.',
                   action: widget.destinationsApiClient != null
                       ? FilledButton.icon(
                           onPressed: _loadInitialPlaces,
@@ -400,9 +400,9 @@ class _ExploreTabScreenState extends State<ExploreTabScreen> {
               GlassSurface(
                 child: const LottieStateView(
                   state: LottieVisualState.empty,
-                  title: 'Không có Place khớp bộ lọc',
+                  title: 'Không có địa điểm khớp bộ lọc',
                   subtitle:
-                      'Thử xoá bớt bộ lọc PlaceType hoặc BudgetTier để xem thêm Place.',
+                      'Thử xoá bớt bộ lọc loại địa điểm hoặc mức giá để xem thêm.',
                 ),
               )
             else ...[
@@ -417,8 +417,8 @@ class _ExploreTabScreenState extends State<ExploreTabScreen> {
                   icon: const Icon(Icons.expand_more, size: 18),
                   label: Text(
                     _isLoadingMorePlaces
-                        ? 'Đang tải Place...'
-                        : 'Tải thêm Place (${_places.length}/$_placesTotalCount)',
+                        ? 'Đang tải địa điểm...'
+                        : 'Tải thêm địa điểm (${_places.length}/$_placesTotalCount)',
                   ),
                 ),
             ],
@@ -459,7 +459,7 @@ class _ExploreTabScreenState extends State<ExploreTabScreen> {
                   children: [
                     Text(dest.name, style: theme.textTheme.titleSmall),
                     Text(
-                      '${dest.province} • ${dest.placeCount} Place • '
+                      '${dest.province} • ${dest.placeCount} địa điểm • '
                       '${dest.verifiedReviewCount}/${dest.verifiedReviewCount + dest.unverifiedReviewCount} kiểm chứng',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
@@ -499,12 +499,12 @@ class _ExploreTabScreenState extends State<ExploreTabScreen> {
             runSpacing: 4,
             children: [
               Text(
-                'Place tại ${activeDest.name}',
+                'Địa điểm tại ${activeDest.name}',
                 style: theme.textTheme.titleMedium,
               ),
               if (_placesTotalCount > 0)
                 Text(
-                  'Hiển thị ${_places.length}/$_placesTotalCount Place',
+                  'Hiển thị ${_places.length}/$_placesTotalCount địa điểm',
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -518,8 +518,8 @@ class _ExploreTabScreenState extends State<ExploreTabScreen> {
                 _selectedPlaceType == null ? const {} : {_selectedPlaceType!},
             selectedTiers:
                 _selectedBudgetTier == null ? const {} : {_selectedBudgetTier!},
-            typeHeading: 'Lọc theo PlaceType:',
-            tierHeading: 'Lọc theo BudgetTier:',
+            typeHeading: 'Lọc theo loại địa điểm:',
+            tierHeading: 'Lọc theo mức giá:',
             onToggleType: (type, isSelected) {
               setState(() {
                 _selectedPlaceType = isSelected ? type : null;

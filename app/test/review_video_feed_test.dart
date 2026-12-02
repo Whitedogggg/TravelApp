@@ -762,8 +762,8 @@ void main() {
       ),
     );
 
-    await tester.ensureVisible(find.text('Tạo Itinerary'));
-    await tester.tap(find.text('Tạo Itinerary'));
+    await tester.ensureVisible(find.text('Tạo lịch trình'));
+    await tester.tap(find.text('Tạo lịch trình'));
     await tester.pumpAndSettle();
 
     // Itinerary text renders immediately with zero video network calls or controllers.
@@ -1157,7 +1157,7 @@ void main() {
     expect(find.text('Chưa kiểm chứng'), findsWidgets);
     expect(find.textContaining('Ghiền Đà Lạt (YouTube)'), findsWidgets);
     expect(find.text('https://www.youtube.com/watch?v=modo001'), findsWidgets);
-    expect(find.textContaining('11.9522, 108.4511'), findsOneWidget);
+    expect(find.textContaining('11.9522, 108.4511'), findsNothing);
 
     await tester.tap(find.byKey(const Key('review-detail-copy-source')));
     await tester.pump();

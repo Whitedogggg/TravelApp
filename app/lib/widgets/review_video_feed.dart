@@ -360,7 +360,7 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
                 const Icon(Icons.filter_alt_off_rounded, size: 16),
                 const SizedBox(width: 6),
                 Text(
-                  'Toàn ${widget.destinationName ?? 'Destination'}',
+                  'Toàn ${widget.destinationName ?? 'điểm đến'}',
                   style: theme.textTheme.labelMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                   ),
@@ -412,7 +412,7 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Phạm vi offline chỉ hỗ trợ Itinerary đã lưu trên thiết bị; hãy kết nối mạng để tải video hoặc xem link nguồn trong Itinerary.',
+                  'Phạm vi offline chỉ hỗ trợ lịch trình đã lưu trên thiết bị; hãy kết nối mạng để tải video hoặc xem link nguồn trong lịch trình.',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
@@ -440,14 +440,14 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
               state: LottieVisualState.empty,
               title: 'Chưa có Video Review cho $_emptySubjectLabel.',
               subtitle: _isSinglePlaceMode && widget.onClearPlaceFilter != null
-                  ? 'Thử chuyển sang xem toàn Destination.'
+                  ? 'Thử chuyển sang xem toàn điểm đến.'
                   : null,
               action: _isSinglePlaceMode && widget.onClearPlaceFilter != null
                   ? FilledButton.icon(
                       onPressed: widget.onClearPlaceFilter,
                       icon: const Icon(Icons.explore_outlined),
                       label: Text(
-                        'Xem toàn ${widget.destinationName ?? 'Destination'}',
+                        'Xem toàn ${widget.destinationName ?? 'điểm đến'}',
                       ),
                     )
                   : null,
@@ -494,17 +494,12 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
     );
   }
 
-  String _formatPlaceMetadata(
-    ReviewFeedItem item, {
-    bool includeCoords = false,
-  }) {
+  String _formatPlaceMetadata(ReviewFeedItem item) {
     final parts = <String>[
       if (item.placeType != null) item.placeType!.displayLabel,
-      if (item.budgetTier != null) 'Tier: ${item.budgetTier!.wireValue}',
+      if (item.budgetTier != null) item.budgetTier!.priceLabel,
       if (item.estCost != null)
         'Ước tính tham khảo: ${formatPriceRange(item.estCost!, item.estCost!, 'VND')}',
-      if (includeCoords && item.lat != null && item.lng != null)
-        'Toạ độ DB: (${item.lat!.toStringAsFixed(4)}, ${item.lng!.toStringAsFixed(4)})',
     ];
     return parts.join(' • ');
   }
@@ -904,9 +899,9 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
                   ? Icons.favorite_rounded
                   : Icons.favorite_border_rounded,
               iconColor: isFavorite ? const Color(0xFFFB7185) : null,
-              label: isFavorite ? 'Đã thích' : 'Lưu Place',
+              label: isFavorite ? 'Đã thích' : 'Lưu địa điểm',
               semanticsLabel:
-                  isFavorite ? 'Bỏ lưu Place khỏi Đã lưu' : 'Lưu Place',
+                  isFavorite ? 'Bỏ lưu địa điểm khỏi Đã lưu' : 'Lưu địa điểm',
               isToggled: isFavorite,
               onTap: () => _handleRailFavoriteTap(item),
             ),
@@ -1128,7 +1123,7 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
     ReviewFeedItem item,
   ) async {
     final resolvedPlaceName = item.placeName ?? widget.placeName;
-    final placeMetaText = _formatPlaceMetadata(item, includeCoords: true);
+    final placeMetaText = _formatPlaceMetadata(item);
     final messenger = ScaffoldMessenger.maybeOf(context);
     await showModalBottomSheet<void>(
       context: context,

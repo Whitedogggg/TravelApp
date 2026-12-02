@@ -422,8 +422,8 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
       SnackBar(
         content: Text(
           saved
-              ? 'Đã lưu ${item.name} vào Place yêu thích (offline).'
-              : 'Đã bỏ ${item.name} khỏi Place yêu thích.',
+              ? 'Đã lưu ${item.name} vào địa điểm yêu thích (offline).'
+              : 'Đã bỏ ${item.name} khỏi địa điểm yêu thích.',
         ),
       ),
     );
@@ -441,7 +441,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
     });
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Đã lưu snapshot Itinerary offline trên thiết bị.'),
+        content: Text('Đã lưu lịch trình để xem offline trên thiết bị.'),
       ),
     );
   }
@@ -559,9 +559,9 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                       state: LottieVisualState.loading,
                       size: 80,
                       title:
-                          'Đang lập Itinerary từ dữ liệu Place và Review đã lập chỉ mục...',
+                          'Đang lập lịch trình từ địa điểm và Review đã thu thập...',
                       subtitle:
-                          'Chỉ dùng Place và ReviewChunk đã làm sạch trong cơ sở dữ liệu.',
+                          'Chỉ dùng địa điểm và Review đã được làm sạch.',
                     ),
                     const SizedBox(height: 12),
                     const LinearProgressIndicator(),
@@ -586,7 +586,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
 
   Widget _buildInputCard(BuildContext context) {
     final modeHelper = _selectedBudgetMode == BudgetMode.saving
-        ? 'Ưu tiên quán bình dân, vé rẻ/miễn phí, lưu trú saving/moderate và di chuyển gọn.'
+        ? 'Ưu tiên quán bình dân, vé rẻ/miễn phí, lưu trú giá rẻ/vừa và di chuyển gọn.'
         : 'Ưu tiên tiện nghi, nghỉ ngơi, chất lượng trải nghiệm và di chuyển xe riêng/taxi.';
 
     return GlassSurface(
@@ -594,7 +594,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
             Text(
-              'Lập Itinerary tự túc',
+              'Lập lịch trình tự túc',
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 12),
@@ -603,7 +603,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
               initialValue: _selectedDestinationId,
               isExpanded: true,
               decoration: const InputDecoration(
-                labelText: 'Destination',
+                labelText: 'Điểm đến',
                 border: OutlineInputBorder(),
               ),
               items: _destinations
@@ -633,7 +633,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                   OutlinedButton.icon(
                     onPressed: _openDestinationPlacesSheet,
                     icon: const Icon(Icons.place_outlined, size: 18),
-                    label: const Text('Xem Place đã lập chỉ mục'),
+                    label: const Text('Xem các địa điểm'),
                   ),
                   if (_destinationsHasMore)
                     OutlinedButton.icon(
@@ -644,7 +644,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                       label: Text(
                         _isLoadingMoreDestinations
                             ? 'Đang tải...'
-                            : 'Tải thêm Destination ($_destinationsTotalCount)',
+                            : 'Tải thêm điểm đến ($_destinationsTotalCount)',
                       ),
                     ),
                 ],
@@ -674,17 +674,17 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
               ],
             ),
             const SizedBox(height: 12),
-            const Text('Trục ngân sách (BudgetMode):'),
+            const Text('Ngân sách:'),
             const SizedBox(height: 6),
             SegmentedButton<BudgetMode>(
               segments: const [
                 ButtonSegment<BudgetMode>(
                   value: BudgetMode.saving,
-                  label: Text('Tiết kiệm (saving)'),
+                  label: Text('Tiết kiệm'),
                 ),
                 ButtonSegment<BudgetMode>(
                   value: BudgetMode.comfort,
-                  label: Text('Thoải mái (comfort)'),
+                  label: Text('Thoải mái'),
                 ),
               ],
               selected: {_selectedBudgetMode},
@@ -701,7 +701,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 12),
-            const Text('Sở thích tách biệt (preferences):'),
+            const Text('Sở thích:'),
             const SizedBox(height: 6),
             Wrap(
               spacing: 8,
@@ -727,14 +727,14 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
             const SizedBox(height: 12),
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
-              title: const Text('Bộ lọc PostGIS nâng cao (tuỳ chọn)'),
+              title: const Text('Bộ lọc nâng cao (tuỳ chọn)'),
               children: [
                 Align(
                   alignment: Alignment.centerLeft,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Bán kính quanh trung tâm Destination:'),
+                      const Text('Bán kính quanh trung tâm điểm đến:'),
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 8,
@@ -752,7 +752,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                         }).toList(),
                       ),
                       const SizedBox(height: 10),
-                      const Text('Loại Place:'),
+                      const Text('Loại địa điểm:'),
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 8,
@@ -775,7 +775,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                         }).toList(),
                       ),
                       const SizedBox(height: 10),
-                      const Text('BudgetTier của Place (tách biệt BudgetMode):'),
+                      const Text('Mức giá:'),
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 8,
@@ -783,7 +783,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                         children: BudgetTier.values.map((tier) {
                           final selected = _selectedBudgetTiers.contains(tier);
                           return FilterChip(
-                            label: Text('Tier: ${tier.wireValue}'),
+                            label: Text(tier.displayLabel),
                             selected: selected,
                             onSelected: (isSelected) {
                               setState(() {
@@ -808,7 +808,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
               width: double.infinity,
               child: FilledButton(
                 onPressed: _isLoading ? null : _submit,
-                child: const Text('Tạo Itinerary'),
+                child: const Text('Tạo lịch trình'),
               ),
             ),
           ],
@@ -821,9 +821,9 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
       child: const LottieStateView(
         state: LottieVisualState.empty,
         size: 88,
-        title: 'Sẵn sàng lập Itinerary tự túc',
+        title: 'Sẵn sàng lập lịch trình tự túc',
         subtitle:
-            'Chọn Destination, số ngày và BudgetMode rồi nhấn Tạo Itinerary từ dữ liệu Place và Review đã lập chỉ mục.',
+            'Chọn điểm đến, số ngày và ngân sách rồi nhấn Tạo lịch trình từ địa điểm và Review đã thu thập.',
       ),
     );
   }
@@ -947,15 +947,15 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Đang xem snapshot offline (lưu lúc ${formatSnapshotTimestamp(snapshot.savedAt)})',
+                  'Đang xem bản lưu offline (lưu lúc ${formatSnapshotTimestamp(snapshot.savedAt)})',
                   style: theme.textTheme.titleSmall?.copyWith(
                     color: theme.colorScheme.onSecondaryContainer,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Itinerary đã lưu mở trực tiếp không gọi AI/tạo lại; BudgetMode, chi phí ước tính và tóm tắt Review được giữ nguyên. '
-                  'Phạm vi offline chỉ giới hạn trong Itinerary đã lưu (link video/MXH và dữ liệu trực tiếp cần mạng; không đồng bộ máy chủ trong MVP).',
+                  'Lịch trình đã lưu mở trực tiếp không gọi AI/tạo lại; ngân sách, chi phí ước tính và tóm tắt Review được giữ nguyên. '
+                  'Phạm vi offline chỉ giới hạn trong lịch trình đã lưu (link video/MXH và dữ liệu trực tiếp cần mạng; không đồng bộ máy chủ trong MVP).',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSecondaryContainer,
                   ),
@@ -1009,7 +1009,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'BudgetMode: ${itinerary.budgetMode.wireValue} • '
+                  'Ngân sách: ${itinerary.budgetMode.displayLabel} • '
                   'Tổng dự kiến: ${formatCurrency(itinerary.totalEstCost, itinerary.currency)}',
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
@@ -1157,14 +1157,12 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  '${item.timeSlot.wireValue} • ${item.placeType.wireValue} • '
-                                  'Mức giá Place: ${item.budgetTier.wireValue}\n'
+                                  '${item.timeSlot.displayLabel} • ${item.placeType.displayLabel} • '
+                                  '${item.budgetTier.priceLabel}\n'
                                   'Khoảng giá: ${formatPriceRange(item.priceMin, item.priceMax, currency)} • '
-                                  '${item.avgDurationMins} phút\n'
-                                  '(${item.lat.toStringAsFixed(4)}, ${item.lng.toStringAsFixed(4)})'
-                                  '${item.distanceFromPrevKm != null ? ' • Cách Place trước: ${item.distanceFromPrevKm!.toStringAsFixed(2)} km' : ''}'
-                                  '${item.clusterId != null ? ' • Cụm ${item.clusterId}' : ''}'
-                                  '${item.movementEstCost > 0 ? '\nDi chuyển (${item.movementMode.wireValue}): +${formatCurrency(item.movementEstCost, currency)}' : ''}',
+                                  '${item.avgDurationMins} phút'
+                                  '${item.distanceFromPrevKm != null ? ' • Cách điểm trước: ${item.distanceFromPrevKm!.toStringAsFixed(2)} km' : ''}'
+                                  '${item.movementEstCost > 0 ? '\nDi chuyển (${item.movementMode.displayLabel}): +${formatCurrency(item.movementEstCost, currency)}' : ''}',
                                   style: theme.textTheme.bodySmall,
                                 ),
                               ],
@@ -1181,8 +1179,8 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                               IconButton(
                                 key: ValueKey('favorite-toggle-${item.placeId}'),
                                 tooltip: isFav
-                                    ? 'Bỏ lưu Place yêu thích'
-                                    : 'Lưu Place yêu thích',
+                                    ? 'Bỏ lưu địa điểm yêu thích'
+                                    : 'Lưu địa điểm yêu thích',
                                 onPressed: () =>
                                     _toggleFavoritePlace(itinerary, item),
                                 icon: Icon(
@@ -1313,7 +1311,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
       return Padding(
         padding: const EdgeInsets.only(left: 56, bottom: 4),
         child: Text(
-          'Chưa có Review từ nguồn dữ liệu cho Place này.',
+          'Chưa có Review từ nguồn cho địa điểm này.',
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
@@ -1340,7 +1338,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
-                'Review (${review.chunkCount} đoạn Review)',
+                'Tóm tắt Review',
                 style: theme.textTheme.labelMedium,
               ),
               if (isUnverified)
@@ -1504,11 +1502,11 @@ class _DestinationPlacesSheetState extends State<_DestinationPlacesSheet> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Place đã lập chỉ mục • ${dest.name}',
+                            'Địa điểm • ${dest.name}',
                             style: theme.textTheme.titleMedium,
                           ),
                           Text(
-                            '${dest.province} • Hiển thị ${_places.length}/$_totalCount Place',
+                            '${dest.province} • Hiển thị ${_places.length}/$_totalCount địa điểm',
                             style: theme.textTheme.bodySmall,
                           ),
                         ],
@@ -1546,7 +1544,7 @@ class _DestinationPlacesSheetState extends State<_DestinationPlacesSheet> {
                           ? Center(child: Text(_errorMessage!))
                           : _places.isEmpty
                               ? const Center(
-                                  child: Text('Chưa có Place nào được lập chỉ mục.'),
+                                  child: Text('Chưa có địa điểm nào.'),
                                 )
                               : ListView.builder(
                                   controller: scrollController,
@@ -1576,10 +1574,9 @@ class _DestinationPlacesSheetState extends State<_DestinationPlacesSheet> {
                                       child: ListTile(
                                         title: Text(place.name),
                                         subtitle: Text(
-                                          '${place.placeType.wireValue} • Tier: ${place.budgetTier.wireValue}\n'
+                                          '${place.placeType.displayLabel} • ${place.budgetTier.priceLabel}\n'
                                           'Khoảng giá: ${formatPriceRange(place.priceMin, place.priceMax, 'VND')} • ${place.avgDurationMins} phút\n'
-                                          'Review: ${place.verifiedReviewCount} đã kiểm chứng / ${place.unverifiedReviewCount} chưa kiểm chứng • '
-                                          '(${place.lat.toStringAsFixed(4)}, ${place.lng.toStringAsFixed(4)})',
+                                          'Review: ${place.verifiedReviewCount} đã kiểm chứng / ${place.unverifiedReviewCount} chưa kiểm chứng',
                                         ),
                                         trailing: Column(
                                           mainAxisSize: MainAxisSize.min,

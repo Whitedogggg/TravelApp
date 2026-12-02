@@ -503,7 +503,7 @@ void main() {
       await tester.tap(find.text('Đã lưu'));
       await tester.pumpAndSettle();
       expect(find.text('Bánh Mì Xíu Mại Bé Linh'), findsOneWidget);
-      expect(find.textContaining('11.9389, 108.4352'), findsOneWidget);
+      expect(find.textContaining('11.9389, 108.4352'), findsNothing);
 
       // Return to Video, toggle off via rail button -> badge clears and Đã lưu empties.
       await tester.tap(find.text('Video'));
@@ -520,7 +520,7 @@ void main() {
       await tester.tap(find.text('Đã lưu'));
       await tester.pumpAndSettle();
       expect(
-        find.text('Chưa có Place yêu thích nào được lưu offline.'),
+        find.text('Chưa có địa điểm yêu thích nào được lưu offline.'),
         findsOneWidget,
       );
 
@@ -677,7 +677,7 @@ void main() {
         find.textContaining('Review: 0 đã kiểm chứng / 1 chưa kiểm chứng'),
         findsOneWidget,
       );
-      expect(find.textContaining('11.9389, 108.4352'), findsOneWidget);
+      expect(find.textContaining('11.9389, 108.4352'), findsNothing);
       expect(find.text('Chưa kiểm chứng'), findsWidgets);
     },
   );
@@ -836,13 +836,13 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Phở Gia Truyền Bát Đàn'), findsOneWidget);
-      expect(find.textContaining('21.0333, 105.8453'), findsOneWidget);
+      expect(find.textContaining('21.0333, 105.8453'), findsNothing);
 
       // 4. Switch to Đã lưu -> verify local favorite Place + offline boundary + zero sync/auth UI.
       await tester.tap(find.text('Đã lưu'));
       await tester.pumpAndSettle();
       expect(find.text('Phở Gia Truyền Bát Đàn'), findsOneWidget);
-      expect(find.textContaining('21.0333, 105.8453'), findsOneWidget);
+      expect(find.textContaining('21.0333, 105.8453'), findsNothing);
       expect(
         find.textContaining('không đồng bộ máy chủ trong MVP'),
         findsOneWidget,

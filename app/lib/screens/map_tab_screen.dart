@@ -292,7 +292,7 @@ class _MapTabScreenState extends State<MapTabScreen> {
                   ),
                   ChoiceChip(
                     key: const Key('map-mode-places'),
-                    label: const Text('Place DB'),
+                    label: const Text('Địa điểm'),
                     selected: _viewMode == _MapViewMode.places,
                     onSelected: (_) {
                       setState(() => _viewMode = _MapViewMode.places);
@@ -312,16 +312,16 @@ class _MapTabScreenState extends State<MapTabScreen> {
                 child: const LottieStateView(
                   state: LottieVisualState.loading,
                   size: 72,
-                  title: 'Đang tải toạ độ Place...',
+                  title: 'Đang tải địa điểm...',
                   subtitle:
-                      'Đang lấy danh sách Place đã lập chỉ mục từ cơ sở dữ liệu.',
+                      'Đang lấy danh sách địa điểm từ máy chủ.',
                 ),
               )
             else if (_placesError != null && visiblePlaces.isEmpty)
               GlassSurface(
                 child: LottieStateView(
                   state: LottieVisualState.empty,
-                  title: 'Cần kết nối mạng để tải toạ độ Place',
+                  title: 'Cần kết nối mạng để tải địa điểm',
                   subtitle: _placesError!,
                   action: Wrap(
                     spacing: 8,
@@ -345,9 +345,9 @@ class _MapTabScreenState extends State<MapTabScreen> {
               GlassSurface(
                 child: LottieStateView(
                   state: LottieVisualState.empty,
-                  title: 'Chưa có Place khớp bộ lọc trên Bản đồ',
+                  title: 'Chưa có địa điểm khớp bộ lọc trên Bản đồ',
                   subtitle:
-                      'Thử nới lỏng bộ lọc hoặc về Trang chủ để lập Itinerary từ dữ liệu DB.',
+                      'Thử nới lỏng bộ lọc hoặc về Trang chủ để lập lịch trình.',
                   action: OutlinedButton.icon(
                     onPressed: widget.onGoHome,
                     icon: const Icon(Icons.home_outlined),
@@ -378,13 +378,13 @@ class _MapTabScreenState extends State<MapTabScreen> {
         children: [
           Text(
             showRouteMap
-                ? 'Bộ lọc Place DB & Tạo lại lộ trình:'
-                : 'Bộ lọc Place DB:',
+                ? 'Bộ lọc địa điểm & tạo lại lịch trình:'
+                : 'Bộ lọc địa điểm:',
             style: theme.textTheme.titleSmall,
           ),
           const SizedBox(height: 8),
           Text(
-            'Bán kính PostGIS (áp dụng khi tạo Itinerary):',
+            'Bán kính (áp dụng khi tạo lịch trình):',
             style: theme.textTheme.labelMedium,
           ),
           const SizedBox(height: 6),
@@ -443,8 +443,8 @@ class _MapTabScreenState extends State<MapTabScreen> {
                   : const Icon(Icons.auto_awesome_outlined),
               label: Text(
                 hasItinerary
-                    ? 'Tạo lại Itinerary theo bộ lọc'
-                    : 'Tạo Itinerary nhanh',
+                    ? 'Tạo lại lịch trình theo bộ lọc'
+                    : 'Tạo lịch trình nhanh',
               ),
             ),
           ),
@@ -489,11 +489,11 @@ class _MapTabScreenState extends State<MapTabScreen> {
             runSpacing: 4,
             children: [
               Text(
-                'Place đã lập chỉ mục (${places.length})',
+                'Địa điểm (${places.length})',
                 style: theme.textTheme.titleMedium,
               ),
               Text(
-                'Toạ độ DB (không bịa ngoài DB)',
+                'Chỉ hiện địa điểm có dữ liệu thật',
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -536,7 +536,7 @@ class _MapTabScreenState extends State<MapTabScreen> {
           const SizedBox(height: 10),
           if (selectedPlace == null)
             Text(
-              'Chạm vào điểm đánh dấu trên bản đồ để xem chi tiết Place.',
+              'Chạm vào điểm đánh dấu trên bản đồ để xem chi tiết địa điểm.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),

@@ -246,12 +246,12 @@ void main() {
 
     await tester.pumpWidget(TravelApp(apiClient: fakeClient));
 
-    await tester.tap(find.text('Thoải mái (comfort)'));
+    await tester.tap(find.text('Thoải mái'));
     await tester.tap(find.text('Cảnh đẹp'));
     await tester.ensureVisible(find.text('Lưu trú chất lượng'));
     await tester.tap(find.text('Lưu trú chất lượng'));
-    await tester.ensureVisible(find.text('Tạo Itinerary'));
-    await tester.tap(find.text('Tạo Itinerary'));
+    await tester.ensureVisible(find.text('Tạo lịch trình'));
+    await tester.tap(find.text('Tạo lịch trình'));
     await tester.pumpAndSettle();
 
     expect(fakeClient.lastRequest?.destinationId, 'da-lat');
@@ -269,8 +269,8 @@ void main() {
     expect(find.textContaining('190.000 VND'), findsOneWidget);
     expect(find.textContaining('80.000 VND'), findsOneWidget);
     expect(find.textContaining('1.650.000 VND'), findsWidgets);
-    expect(find.textContaining('Mức giá Place: moderate'), findsWidgets);
-    expect(find.textContaining('Mức giá Place: comfort'), findsOneWidget);
+    expect(find.textContaining('Mức giá: Vừa'), findsWidgets);
+    expect(find.textContaining('Mức giá: Cao'), findsOneWidget);
     expect(find.textContaining('không phải giá cam kết'), findsOneWidget);
   });
 
@@ -389,13 +389,13 @@ void main() {
     );
 
     await tester.pumpWidget(TravelApp(apiClient: fakeClient));
-    await tester.ensureVisible(find.text('Tạo Itinerary'));
-    await tester.tap(find.text('Tạo Itinerary'));
+    await tester.ensureVisible(find.text('Tạo lịch trình'));
+    await tester.tap(find.text('Tạo lịch trình'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Chưa có Review từ nguồn dữ liệu cho Place này.'), findsOneWidget);
+    expect(find.text('Chưa có Review từ nguồn cho địa điểm này.'), findsOneWidget);
     expect(find.text('Chén xíu mại nóng hổi ăn kèm bánh mì giòn.'), findsOneWidget);
-    expect(find.textContaining('2 đoạn Review'), findsOneWidget);
+    expect(find.textContaining('Tóm tắt Review'), findsWidgets);
     expect(find.textContaining('Món nổi bật: Bánh mì xíu mại chén'), findsOneWidget);
     expect(
       find.textContaining('Tip chi phí: Đi trước 8h sáng, giá 25.000–35.000 VND'),
@@ -430,8 +430,8 @@ void main() {
     );
 
     await tester.pumpWidget(TravelApp(apiClient: fakeClient));
-    await tester.ensureVisible(find.text('Tạo Itinerary'));
-    await tester.tap(find.text('Tạo Itinerary'));
+    await tester.ensureVisible(find.text('Tạo lịch trình'));
+    await tester.tap(find.text('Tạo lịch trình'));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Backend unavailable'), findsOneWidget);
@@ -542,12 +542,12 @@ void main() {
     final pendingClient = _CompleterApiClient(completer.future);
 
     await tester.pumpWidget(TravelApp(apiClient: pendingClient));
-    await tester.ensureVisible(find.text('Tạo Itinerary'));
-    await tester.tap(find.text('Tạo Itinerary'));
+    await tester.ensureVisible(find.text('Tạo lịch trình'));
+    await tester.tap(find.text('Tạo lịch trình'));
     await tester.pump();
 
     expect(
-      find.text('Đang lập Itinerary từ dữ liệu Place và Review đã lập chỉ mục...'),
+      find.text('Đang lập lịch trình từ địa điểm và Review đã thu thập...'),
       findsOneWidget,
     );
     expect(find.byKey(const Key('itinerary-loading-skeleton')), findsOneWidget);

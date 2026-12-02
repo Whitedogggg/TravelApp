@@ -10,6 +10,20 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
+/// User-facing backend notes are Vietnamese, without English domain terms or wire values.
+fn assert_vietnamese_note(note: &str) {
+    for term in [
+        "Place",
+        "Destination",
+        "Itinerary",
+        "DB",
+        "unverified",
+        "verified",
+    ] {
+        assert!(!note.contains(term), "note leaks {term:?}: {note}");
+    }
+}
+
 async fn setup_test_pool() -> sqlx::PgPool {
     backend::connect_and_migrate(5)
         .await
@@ -168,6 +182,7 @@ async fn slice_2_get_destination_places_supports_paging_filtering_and_honest_ver
             .is_some_and(|s| !s.is_empty()),
         "expected honest source_quality_note for ha-noi"
     );
+    assert_vietnamese_note(page_0["source_quality_note"].as_str().unwrap());
 
     let (status_filtered, filtered) = get_json(
         backend::build_router(pool.clone()),
@@ -247,6 +262,7 @@ async fn slice_3_post_generate_works_across_north_central_south_with_material_bu
                 .is_some_and(|s| !s.is_empty()),
             "expected source_quality_note for unverified seed destination {dest_id}"
         );
+        assert_vietnamese_note(saving_body["source_quality_note"].as_str().unwrap());
 
         let (comfort_status, comfort_body) = post_generate(
             backend::build_router(pool.clone()),

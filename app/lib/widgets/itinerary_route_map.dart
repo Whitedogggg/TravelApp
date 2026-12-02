@@ -147,11 +147,11 @@ class _ItineraryRouteMapState extends State<ItineraryRouteMap> {
               runSpacing: 4,
               children: [
                 Text(
-                  'Bản đồ thứ tự Place',
+                  'Thứ tự các địa điểm',
                   style: theme.textTheme.titleMedium,
                 ),
                 Text(
-                  'Toạ độ DB (ngoại tuyến)',
+                  'Xem được khi offline',
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -176,7 +176,7 @@ class _ItineraryRouteMapState extends State<ItineraryRouteMap> {
               ),
               for (final day in days)
                 ChoiceChip(
-                  label: Text('Ngày ${day.dayNumber} (${day.items.length} Place)'),
+                  label: Text('Ngày ${day.dayNumber} (${day.items.length} địa điểm)'),
                   selected: _selectedDayNumber == day.dayNumber,
                   onSelected: (_) {
                     setState(() {
@@ -259,12 +259,12 @@ class _ItineraryRouteMapState extends State<ItineraryRouteMap> {
             builder: (context, constraints) {
               final projected = _projectStops(Size(constraints.maxWidth, 240));
               if (projected.isEmpty) {
-                return const Text('Không có Place nào trong bộ lọc đã chọn.');
+                return const Text('Không có địa điểm nào trong bộ lọc đã chọn.');
               }
               final selected = _resolveSelectedStop(projected);
               if (selected == null) {
                 return Text(
-                  'Chạm vào số thứ tự trên bản đồ để xem chi tiết Place.',
+                  'Chạm vào số thứ tự trên bản đồ để xem chi tiết địa điểm.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -282,13 +282,11 @@ class _ItineraryRouteMapState extends State<ItineraryRouteMap> {
     final theme = Theme.of(context);
     final item = stop.item;
     final details = [
-      'Ngày ${stop.dayNumber} • #${item.order} (${item.timeSlot.wireValue})',
-      'Loại: ${item.placeType.wireValue} • Mức giá Place: ${item.budgetTier.wireValue}',
+      'Ngày ${stop.dayNumber} • #${item.order} (${item.timeSlot.displayLabel})',
+      'Loại: ${item.placeType.displayLabel} • ${item.budgetTier.priceLabel}',
       'Thời lượng ước tính: ${item.avgDurationMins} phút',
-      'Toạ độ DB: ${item.lat.toStringAsFixed(4)}, ${item.lng.toStringAsFixed(4)}',
       if (item.distanceFromPrevKm != null)
-        'Cách Place trước: ${item.distanceFromPrevKm!.toStringAsFixed(2)} km',
-      if (item.clusterId != null) 'Cụm ${item.clusterId}',
+        'Cách điểm trước: ${item.distanceFromPrevKm!.toStringAsFixed(2)} km',
       'Chi phí ước tính: ${formatCurrency(item.estCost, widget.itinerary.currency)}',
     ];
 

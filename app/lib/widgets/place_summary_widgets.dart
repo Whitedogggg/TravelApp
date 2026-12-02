@@ -50,15 +50,14 @@ class PlaceSummaryHeaderAndMeta extends StatelessWidget {
     final theme = Theme.of(context);
     final metaParts = <String>[
       place.placeType.displayLabel,
-      'Tier: ${place.budgetTier.wireValue}',
+      place.budgetTier.priceLabel,
       if (place.avgDurationMins > 0) '${place.avgDurationMins} phút',
       formatPriceRange(place.priceMin, place.priceMax, 'VND'),
     ];
-    final reviewAndCoordsParts = <String>[
+    final reviewParts = <String>[
       if (place.verifiedReviewCount > 0 || place.unverifiedReviewCount > 0)
         'Review: ${place.verifiedReviewCount} đã kiểm chứng / '
         '${place.unverifiedReviewCount} chưa kiểm chứng',
-      'Toạ độ DB: (${place.lat.toStringAsFixed(4)}, ${place.lng.toStringAsFixed(4)})',
     ];
 
     return Column(
@@ -81,7 +80,7 @@ class PlaceSummaryHeaderAndMeta extends StatelessWidget {
         ),
         const SizedBox(height: 2),
         Text(
-          reviewAndCoordsParts.join(' • '),
+          reviewParts.join(' • '),
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
@@ -100,8 +99,8 @@ class PlaceFilterChipGroups extends StatelessWidget {
     required this.selectedTiers,
     required this.onToggleType,
     required this.onToggleTier,
-    this.typeHeading = 'Loại Place:',
-    this.tierHeading = 'BudgetTier của Place:',
+    this.typeHeading = 'Loại địa điểm:',
+    this.tierHeading = 'Mức giá:',
   });
 
   final String keyPrefix;
@@ -141,7 +140,7 @@ class PlaceFilterChipGroups extends StatelessWidget {
           children: BudgetTier.values.map((tier) {
             return FilterChip(
               key: Key('$keyPrefix-tier-${tier.wireValue}'),
-              label: Text('Tier: ${tier.wireValue}'),
+              label: Text(tier.displayLabel),
               selected: selectedTiers.contains(tier),
               onSelected: (isSelected) => onToggleTier(tier, isSelected),
             );

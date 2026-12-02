@@ -1130,7 +1130,7 @@ void main() {
         'review_id': 'rev-tt-1',
         'source_url': sourceUrl,
         'attribution': '@an_vat_cao_nguyen (TikTok)',
-        'verification_status': 'verified',
+        'verification_status': 'unverified',
         'cleaned_summary': '',
         'highlighted_foods': <String>[],
         'cost_tips': <String>[],

@@ -112,10 +112,8 @@ fn build_feed_item(review: ReviewRow, chunks: Vec<ChunkRow>) -> ReviewFeedItem {
     let mut highlighted_foods = UniqueCleanList::new(MAX_HIGHLIGHTS_PER_REVIEW);
     let mut cost_tips = UniqueCleanList::new(MAX_HIGHLIGHTS_PER_REVIEW);
     let mut experience_notes = UniqueCleanList::new(MAX_HIGHLIGHTS_PER_REVIEW);
-    // An oEmbed-resolved TikTok Review is verified by its own source; others need verified chunks.
-    let all_verified = review.is_verified
-        && (review.embed_id.is_some() || !chunks.is_empty())
-        && chunks.iter().all(|c| c.is_verified);
+    let all_verified =
+        review.is_verified && !chunks.is_empty() && chunks.iter().all(|c| c.is_verified);
 
     for chunk in chunks {
         let cleaned = clean_review_text(&chunk.cleaned_text);

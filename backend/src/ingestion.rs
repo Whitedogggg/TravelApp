@@ -1575,6 +1575,7 @@ fn non_empty(raw: Option<&str>) -> Option<String> {
 }
 
 /// Resolves each curated TikTok link through oEmbed and upserts it as a real (non-sample) `Review`.
+/// oEmbed answers 200 even for made-up ids, so rows stay unverified; the curated feed is the human check.
 /// Bad links and failed lookups are skipped and reported; unchanged rows are left untouched.
 pub async fn ingest_curated_tiktok_feed(
     pool: &PgPool,
@@ -1615,15 +1616,15 @@ pub async fn ingest_curated_tiktok_feed(
         let changed = sqlx::query(
             "INSERT INTO reviews (review_id, place_id, source_url, attribution, is_verified, is_sample, \
                  embed_id, thumbnail_url, caption, curator_note) \
-             SELECT $1, $2, $3, $4, TRUE, FALSE, $5, $6, $7, $8 \
+             SELECT $1, $2, $3, $4, FALSE, FALSE, $5, $6, $7, $8 \
              WHERE EXISTS (SELECT 1 FROM places WHERE place_id = $2) \
              ON CONFLICT (place_id, source_url) DO UPDATE \
-             SET attribution = EXCLUDED.attribution, is_verified = TRUE, is_sample = FALSE, \
+             SET attribution = EXCLUDED.attribution, is_verified = FALSE, is_sample = FALSE, \
                  embed_id = EXCLUDED.embed_id, thumbnail_url = EXCLUDED.thumbnail_url, \
                  caption = EXCLUDED.caption, curator_note = EXCLUDED.curator_note \
              WHERE (reviews.attribution, reviews.is_verified, reviews.is_sample, reviews.embed_id, \
                     reviews.thumbnail_url, reviews.caption, reviews.curator_note) \
-                IS DISTINCT FROM (EXCLUDED.attribution, TRUE, FALSE, EXCLUDED.embed_id, \
+                IS DISTINCT FROM (EXCLUDED.attribution, FALSE, FALSE, EXCLUDED.embed_id, \
                     EXCLUDED.thumbnail_url, EXCLUDED.caption, EXCLUDED.curator_note)",
         )
         .bind(&review_id)

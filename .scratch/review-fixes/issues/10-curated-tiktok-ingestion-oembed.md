@@ -16,5 +16,5 @@
 ## Comments
 
 - Worker: `ingestion_worker --once --tiktok-feed <file.json>` (oEmbed base via `TIKTOK_OEMBED_URL`, default `https://www.tiktok.com/oembed`). Entry format: `{ "place_id": "...", "url": "https://www.tiktok.com/@handle/video/<id>", "curator_note": "...optional" }`.
-- Migration 0007 adds `embed_id`, `thumbnail_url`, `caption`, `curator_note` to `reviews`; ingested rows are `is_sample = false`, verified, and listed in the feed even without chunks.
-- Current TikTok oEmbed docs only guarantee `embed_product_id`; author/title/thumbnail are optional and fall back to the handle/id from the URL.
+- Migration 0007 adds `embed_id`, `thumbnail_url`, `caption`, `curator_note` to `reviews`; ingested rows are `is_sample = false`, `is_verified = false`, and listed in the feed even without chunks.
+- Live TikTok oEmbed returns only `html` + `embed_product_id` (even for a fabricated id): author/title/thumbnail are optional, handle/id fall back to the URL, and a 200 is not proof the video exists, so rows stay unverified and rely on human approval of the curated feed. Fixture covers that minimal shape.

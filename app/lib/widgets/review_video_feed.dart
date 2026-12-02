@@ -775,7 +775,7 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
             Expanded(
               child: Text(
                 'Nguồn: ${item.attribution}',
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: Colors.white,
@@ -826,7 +826,7 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
           const SizedBox(height: 2),
           Text(
             'Tip chi phí: ${item.costTips.join(' • ')}',
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               color: Colors.white70,
@@ -1220,23 +1220,24 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
                         ),
                       ),
                       const SizedBox(height: 12),
-                      Row(
+                      // Wrap (not Row+Expanded) so a narrow sheet moves a
+                      // button to the next run instead of breaking its label.
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
                         children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              key: const Key('review-detail-copy-source'),
-                              onPressed: () =>
-                                  copyAttributionAndSourceWithFeedback(
-                                sheetContext,
-                                item.attribution,
-                                item.sourceUrl,
-                                messenger: messenger,
-                              ),
-                              icon: const Icon(Icons.copy, size: 16),
-                              label: const Text('Sao chép nguồn & link'),
+                          OutlinedButton.icon(
+                            key: const Key('review-detail-copy-source'),
+                            onPressed: () =>
+                                copyAttributionAndSourceWithFeedback(
+                              sheetContext,
+                              item.attribution,
+                              item.sourceUrl,
+                              messenger: messenger,
                             ),
+                            icon: const Icon(Icons.copy, size: 16),
+                            label: const Text('Sao chép nguồn'),
                           ),
-                          const SizedBox(width: 8),
                           FilledButton.tonalIcon(
                             key: const Key('review-detail-open-source'),
                             onPressed: () => openSourceUrlWithFallback(

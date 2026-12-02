@@ -168,6 +168,10 @@ async fn health() -> Json<serde_json::Value> {
     Json(serde_json::json!({ "status": "ok" }))
 }
 
+/// SQL predicate on alias `p`: sample (dev) Places drop out once their `Destination` has real ones.
+pub(crate) const REAL_OVER_SAMPLE_SQL: &str = "(NOT p.is_sample OR NOT EXISTS (SELECT 1 FROM places rp \
+     WHERE rp.destination_id = p.destination_id AND NOT rp.is_sample))";
+
 async fn fetch_destination_places(
     pool: &PgPool,
     filter: &PlaceQueryFilter<'_>,
@@ -186,7 +190,7 @@ async fn fetch_destination_places(
         ))
     })?;
 
-    let rows = sqlx::query(
+    let rows = sqlx::query(&format!(
         "SELECT p.place_id, p.name, p.place_type, p.budget_tier, p.est_cost, p.price_min, \
          p.price_max, p.avg_duration_mins, ST_Y(p.coords::geometry) AS lat, \
          ST_X(p.coords::geometry) AS lng, p.is_sample, \
@@ -194,7 +198,7 @@ async fn fetch_destination_places(
          p.tags \
          FROM places p \
          JOIN destinations d ON d.destination_id = p.destination_id \
-         WHERE p.destination_id = $1 \
+         WHERE p.destination_id = $1 AND {REAL_OVER_SAMPLE_SQL} \
            AND ( \
              $2::double precision IS NULL \
              OR ST_DWithin( \
@@ -216,8 +220,8 @@ async fn fetch_destination_places(
                  THEN ST_SetSRID(ST_MakePoint($4, $3), 4326)::geography \
                  ELSE d.center \
              END \
-         ) ASC, p.place_id ASC",
-    )
+         ) ASC, p.place_id ASC"
+    ))
     .bind(filter.destination_id)
     .bind(filter.radius_meters)
     .bind(filter.center_lat)
@@ -268,9 +272,9 @@ async fn fetch_destination_places(
     for row in rows {
         let place_type_raw: String = row.get("place_type");
         let budget_tier_raw: String = row.get("budget_tier");
-        let est_cost: i64 = row.get("est_cost");
-        let raw_price_min: i64 = row.get("price_min");
-        let raw_price_max: i64 = row.get("price_max");
+        let est_cost: Option<i64> = row.get("est_cost");
+        let raw_price_min: Option<i64> = row.get("price_min");
+        let raw_price_max: Option<i64> = row.get("price_max");
         let (price_min, price_max) = resolve_price_range(raw_price_min, raw_price_max, est_cost);
 
         let place_type = PlaceType::parse(&place_type_raw).ok_or_else(|| {

@@ -264,9 +264,10 @@ pub struct NormalizedDestination {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClassifiedPricing {
     pub budget_tier: BudgetTier,
-    pub est_cost: i64,
-    pub price_min: i64,
-    pub price_max: i64,
+    /// `None` when no source states a price: unknown prices stay unknown, never invented.
+    pub est_cost: Option<i64>,
+    pub price_min: Option<i64>,
+    pub price_max: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -564,26 +565,29 @@ pub fn classify_budget_tier(
     let parsed_min = text_amounts.iter().copied().min();
     let parsed_max = text_amounts.iter().copied().max();
 
-    let mut p_min = price_min
-        .or(parsed_min)
-        .or(est_cost)
-        .unwrap_or_else(|| default_cost_for_type(place_type, BudgetTier::Moderate))
-        .max(0);
+    let mut p_min = price_min.or(parsed_min).or(est_cost).map(|v| v.max(0));
     let mut p_max = price_max
         .or(parsed_max)
         .or(est_cost)
-        .unwrap_or(p_min)
-        .max(p_min);
-    let est = est_cost.unwrap_or_else(|| (p_min + p_max) / 2).max(0);
-    if p_min == 0 && p_max == 0 && est > 0 {
-        p_min = est;
-        p_max = est;
+        .or(p_min)
+        .map(|v| v.max(p_min.unwrap_or(0)));
+    let est = est_cost
+        .or_else(|| Some((p_min? + p_max?) / 2))
+        .map(|v| v.max(0));
+    if let Some(est) = est.filter(|&e| e > 0)
+        && p_min == Some(0)
+        && p_max == Some(0)
+    {
+        p_min = Some(est);
+        p_max = Some(est);
     }
 
     let parsed_hint =
         tier_hint.and_then(|h| BudgetTier::parse(h.trim().to_ascii_lowercase().as_str()));
-    let budget_tier = parsed_hint.unwrap_or(match place_type {
-        PlaceType::Lodging => {
+    // Unknown price and no hint: the neutral middle tier, so no BudgetMode excludes it.
+    let budget_tier = parsed_hint.unwrap_or(match (place_type, est) {
+        (_, None) => BudgetTier::Moderate,
+        (PlaceType::Lodging, Some(est)) => {
             if est <= 400_000 {
                 BudgetTier::Saving
             } else if est <= 1_000_000 {
@@ -592,7 +596,7 @@ pub fn classify_budget_tier(
                 BudgetTier::Comfort
             }
         }
-        PlaceType::Eating | PlaceType::Cafe | PlaceType::Sightseeing => {
+        (PlaceType::Eating | PlaceType::Cafe | PlaceType::Sightseeing, Some(est)) => {
             if est <= 70_000 {
                 BudgetTier::Saving
             } else if est <= 200_000 {
@@ -608,17 +612,6 @@ pub fn classify_budget_tier(
         est_cost: est,
         price_min: p_min,
         price_max: p_max,
-    }
-}
-
-fn default_cost_for_type(place_type: PlaceType, tier: BudgetTier) -> i64 {
-    match (place_type, tier) {
-        (PlaceType::Lodging, BudgetTier::Saving) => 280_000,
-        (PlaceType::Lodging, BudgetTier::Moderate) => 550_000,
-        (PlaceType::Lodging, BudgetTier::Comfort) => 1_500_000,
-        (PlaceType::Eating, _) => 65_000,
-        (PlaceType::Cafe, _) => 55_000,
-        (PlaceType::Sightseeing, _) => 50_000,
     }
 }
 
@@ -1025,6 +1018,20 @@ struct OverpassCenter {
     lon: f64,
 }
 
+/// `BudgetTier` for OSM lodging from its kind and star rating, since OSM rarely carries prices.
+fn osm_lodging_tier(tags: &HashMap<String, String>) -> Option<&'static str> {
+    let stars = tags
+        .get("stars")
+        .and_then(|s| s.trim_end_matches('S').parse::<f32>().ok());
+    match tags.get("tourism")?.as_str() {
+        "hostel" | "guest_house" | "motel" | "camp_site" => Some("saving"),
+        "resort" => Some("comfort"),
+        "hotel" if stars.is_some_and(|s| s >= 4.0) => Some("comfort"),
+        "hotel" | "apartment" | "chalet" => Some("moderate"),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct OsmOverpassConnector {
     name: String,
@@ -1144,8 +1151,8 @@ impl PermittedSourceConnector for OsmOverpassConnector {
                     province: self.province.clone(),
                     place_id_hint: Some(format!("osm-{}-{}", elem.element_type, elem.id)),
                     place_name,
+                    budget_tier_hint: osm_lodging_tier(&elem.tags).map(str::to_string),
                     place_type_hint,
-                    budget_tier_hint: None,
                     est_cost: if fee_free { Some(0) } else { None },
                     price_min: if fee_free { Some(0) } else { None },
                     price_max: if fee_free { Some(0) } else { None },
@@ -1235,7 +1242,7 @@ async fn find_matching_place_id(
     let rows = sqlx::query(
         "SELECT place_id, name, place_type, \
          ST_DWithin(coords, ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography, 120.0) AS is_nearby \
-         FROM places WHERE destination_id = $1 ORDER BY place_id ASC",
+         FROM places WHERE destination_id = $1 AND NOT is_sample ORDER BY place_id ASC",
     )
     .bind(destination_id)
     .bind(lng)
@@ -1262,6 +1269,31 @@ async fn find_matching_place_id(
     }
 
     Ok(None)
+}
+
+/// The stored `Destination` (name, province, centre) for a destination id or name.
+pub async fn load_destination(
+    pool: &PgPool,
+    raw_name: &str,
+) -> Result<NormalizedDestination, IngestionError> {
+    let id = normalize_destination(raw_name, None, 0.0, 0.0)?.destination_id;
+    let row: Option<(String, String, String, f64, f64)> = sqlx::query_as(
+        "SELECT destination_id, name, province, ST_Y(center::geometry), ST_X(center::geometry) \
+         FROM destinations WHERE destination_id = $1",
+    )
+    .bind(&id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|err| IngestionError::DatabaseError(err.to_string()))?;
+    let (destination_id, name, province, center_lat, center_lng) = row
+        .ok_or_else(|| IngestionError::InvalidInput(format!("unknown destination '{raw_name}'")))?;
+    Ok(NormalizedDestination {
+        destination_id,
+        name,
+        province,
+        center_lat,
+        center_lng,
+    })
 }
 
 pub async fn ingest_from_connector(

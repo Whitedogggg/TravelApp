@@ -113,9 +113,9 @@ fn slice_2_normalizes_destination_classifies_place_and_budget_and_extracts_tips(
         "Một phần chỉ khoảng 30.000-45.000 VND cho bữa sáng.",
     );
     assert_eq!(saving_eat.budget_tier, BudgetTier::Saving);
-    assert_eq!(saving_eat.price_min, 30_000);
-    assert_eq!(saving_eat.price_max, 45_000);
-    assert_eq!(saving_eat.est_cost, 37_500);
+    assert_eq!(saving_eat.price_min, Some(30_000));
+    assert_eq!(saving_eat.price_max, Some(45_000));
+    assert_eq!(saving_eat.est_cost, Some(37_500));
 
     let comfort_lodge = classify_budget_tier(
         PlaceType::Lodging,

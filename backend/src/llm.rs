@@ -83,7 +83,8 @@ pub struct LlmPlaceCandidate {
     pub name: String,
     pub place_type: PlaceType,
     pub budget_tier: BudgetTier,
-    pub est_cost: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub est_cost: Option<i64>,
     pub avg_duration_mins: i32,
     pub lat: f64,
     pub lng: f64,

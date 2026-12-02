@@ -5,11 +5,14 @@ use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
 
-use crate::ApiError;
 use crate::domain::{
     BudgetTier, PlaceType, ReviewVerificationStatus, UniqueCleanList, clean_review_text,
     normalize_whitespace,
 };
+use crate::{ApiError, REAL_OVER_SAMPLE_SQL};
+
+/// OSM rows are `Place` attribution (ODbL), not videos, so the Video feed skips them.
+const NOT_OSM_SQL: &str = "r.source_url NOT LIKE 'https://www.openstreetmap.org/%'";
 
 const DEFAULT_PAGE_LIMIT: usize = 5;
 const MAX_PAGE_LIMIT: usize = 20;
@@ -59,7 +62,8 @@ pub struct DestinationReviewFeedItem {
     pub place_name: String,
     pub place_type: PlaceType,
     pub budget_tier: BudgetTier,
-    pub est_cost: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub est_cost: Option<i64>,
     pub lat: f64,
     pub lng: f64,
     #[serde(flatten)]
@@ -92,7 +96,7 @@ struct DestinationReviewRow {
     place_name: String,
     place_type: PlaceType,
     budget_tier: BudgetTier,
-    est_cost: i64,
+    est_cost: Option<i64>,
     lat: f64,
     lng: f64,
     review: ReviewRow,
@@ -320,29 +324,29 @@ pub(crate) async fn get_destination_reviews(
     )
     .await?;
 
-    let total_count: i64 = sqlx::query_scalar(
+    let total_count: i64 = sqlx::query_scalar(&format!(
         "SELECT COUNT(*)::BIGINT \
          FROM reviews r \
          INNER JOIN places p ON p.place_id = r.place_id \
-         WHERE p.destination_id = $1 \
-           AND (r.embed_id IS NOT NULL OR EXISTS (SELECT 1 FROM review_chunks rc WHERE rc.review_id = r.review_id))",
-    )
+         WHERE p.destination_id = $1 AND {NOT_OSM_SQL} AND {REAL_OVER_SAMPLE_SQL} \
+           AND (r.embed_id IS NOT NULL OR EXISTS (SELECT 1 FROM review_chunks rc WHERE rc.review_id = r.review_id))"
+    ))
     .bind(&destination_id)
     .fetch_one(&pool)
     .await
     .map_err(|err| ApiError::Internal(err.to_string()))?;
 
-    let rows = sqlx::query(
+    let rows = sqlx::query(&format!(
         "SELECT r.review_id, r.source_url, r.attribution, r.is_verified, r.is_sample, r.embed_id, r.thumbnail_url, r.caption, r.curator_note, \
                 p.place_id, p.name AS place_name, p.place_type, p.budget_tier, p.est_cost, \
                 ST_Y(p.coords::geometry) AS lat, ST_X(p.coords::geometry) AS lng \
          FROM reviews r \
          INNER JOIN places p ON p.place_id = r.place_id \
-         WHERE p.destination_id = $1 \
+         WHERE p.destination_id = $1 AND {NOT_OSM_SQL} AND {REAL_OVER_SAMPLE_SQL} \
            AND (r.embed_id IS NOT NULL OR EXISTS (SELECT 1 FROM review_chunks rc WHERE rc.review_id = r.review_id)) \
          ORDER BY r.is_verified DESC, r.review_id ASC \
-         LIMIT $2 OFFSET $3",
-    )
+         LIMIT $2 OFFSET $3"
+    ))
     .bind(&destination_id)
     .bind(limit as i64)
     .bind(offset as i64)

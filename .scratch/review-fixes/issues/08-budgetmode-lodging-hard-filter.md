@@ -1,4 +1,4 @@
-﻿# 08: Lodging hard-filtered by BudgetMode; deterministic planner is primary
+# 08: Lodging hard-filtered by BudgetMode; deterministic planner is primary
 
 **What to build:** `saving` never picks `comfort`-tier lodging and `comfort` never picks `saving`-tier lodging, guaranteed both on the deterministic planner and on any LLM output (validator rejects a wrong-tier lodging and falls back). Other `PlaceType`s keep scoring. The app works fully without any LLM key (ADR-0004 amended).
 

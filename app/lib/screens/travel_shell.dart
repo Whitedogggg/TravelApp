@@ -225,17 +225,15 @@ class _TravelShellState extends State<TravelShell> {
               enabled: _selectedTab == TravelTab.home,
               child: ItineraryPlannerScreen(
                 apiClient: widget.apiClient,
-                reviewsApiClient: widget.reviewsApiClient,
                 destinationsApiClient: widget.destinationsApiClient,
-                videoControllerFactory: widget.videoControllerFactory,
                 snapshotStore: _snapshotStore,
                 favoritePlacesStore: _favoritePlacesStore,
-                externalUrlLauncher: widget.externalUrlLauncher,
                 favoritePlaceIds: _favoritePlaceIds,
                 onFocusPlaceOnMap: (place) => _handleFocusPlaceOnMap(
                   _activeDestination.destinationId,
                   place,
                 ),
+                onOpenPlaceVideo: _handleOpenPlaceVideo,
                 showSavedActionInAppBar: false,
                 embeddedInShell: true,
                 externalSnapshot: _externalSnapshot,

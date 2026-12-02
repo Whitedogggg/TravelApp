@@ -1,3 +1,5 @@
 # Budget model + AI constrained to place_id, server-validated
 
 Context: trục “tiết kiệm chi phí → thoải mái chi phí”, LLM sinh `Itinerary`. Chốt `BudgetMode` = `saving|comfort`, `BudgetTier` = `saving|moderate|comfort`, `est_cost` từng mục + total + currency. AI **chỉ chọn/sắp xếp `Place` từ `place_id` + toạ độ trong DB**, không tự bịa tên quán/toạ độ/giá; **Rust `serde` validate + recompute total** trước khi trả; `saving` vs `comfort` phải khác thật (chi phí ăn/ở/vé/di chuyển vs tiện nghi/thời gian nghỉ/trải nghiệm). Hard to reverse business + safety; real trade-off; chống hallucination.
+
+**Sửa đổi 2026-12-02:** thuật toán chọn/xếp `Place` tất định là đường chính (miễn phí, ổn định); LLM chỉ là tuỳ chọn khi có API key, để sắp xếp lại/viết ghi chú, và vẫn qua cùng bộ validate. Chỗ ở được lọc cứng theo `BudgetMode` (`saving` không chọn chỗ ở `BudgetTier=comfort`, `comfort` không chọn chỗ ở `BudgetTier=saving`), validator kiểm cả kết quả LLM; các loại `Place` khác vẫn chấm điểm. Lý do: không có key thì fallback vốn đã chạy mọi request, và chỉ chấm điểm thì `saving`/`comfort` khác nhau là nhờ dữ liệu seed chứ không được bảo đảm.

@@ -1,6 +1,6 @@
 # Self-guided Vietnam TravelApp
 
-**Status:** ready-for-agent
+**Status:** done
 **Type:** spec
 
 ## Problem Statement
@@ -125,3 +125,16 @@ Build **TravelApp**: a Flutter iOS + Android app backed by a Rust service. `Trav
 - **Tracker:** local markdown `.scratch/self-guided-vietnam-travel/spec.md`; tickets later one per file under `.scratch/self-guided-vietnam-travel/issues/<NN>-<slug>.md`, numbered `01`, `Status`, `Blocked by`; comments under `## Comments`. `ready-for-agent`, no extra triage. `/setup-matt-pocock-skills` not needed; tracker + triage + domain docs already provided.
 - **Next:** `/to-tickets` then `/implement` per ticket + `/tdd` + `/code-review`, or `/implement-spec`; `/pr`; `/retro`. Keep `/grill-with-docs` → `/to-spec` → `/to-tickets` same context until after `/to-tickets`; don't loop map to `/implement`. `/research` pending facts; `/wayfinder` not needed unless fog returns.
 - **Seam note:** seam check attempted; user dismissed; recommended seam used; not user-confirmed. `Testing Decisions` records seam for editing.
+
+## Sau review 2026-12-02
+
+Tickets 01–11 đã merge vào `main`. Review đối chiếu code thật thấy lệch so với spec; phần sửa nằm trong [review-fixes/spec.md](../review-fixes/spec.md):
+
+- US 29/69 (không bịa `Place`/`Review`): `Review` seed tự viết, link TikTok/YouTube và handle giả, nhiều chỗ lưu trú bịa tên. Seed thành dữ liệu mẫu chỉ dùng khi dev.
+- US 7/27/28: `saving` vs `comfort` chỉ khác nhờ chấm điểm + dữ liệu seed; LLM path không kiểm. Chỗ ở chuyển sang lọc cứng (ADR-0004 sửa đổi).
+- US 24–26: chuyến N ngày tính N đêm lưu trú; ăn/vé theo đầu người nhưng không có số người.
+- US 11/14: khung giờ cố định, không có giờ cụ thể, `avg_duration_mins` không ảnh hưởng lịch; `Place` lặp giữa các ngày khi `Destination` ít `Place`.
+- US 20/21: bản đồ chỉ là lưới vẽ tay, không có nền bản đồ.
+- LLM: không có key thì luôn chạy thuật toán dự phòng; nay thuật toán là đường chính (ADR-0004 sửa đổi).
+- Ingestion: chỉ chạy với fixture; connector YouTube luôn dùng toạ độ Đà Lạt.
+- Chữ UI lẫn thuật ngữ dev ("Tier: saving", "Place DB"...), do regex glossary chặn "địa điểm"/"điểm đến".

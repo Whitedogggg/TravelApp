@@ -1,6 +1,6 @@
 # Liquid Glass + Glassmorphism + Motion UI & TikTok-Style Review Feed
 
-**Status:** ready-for-agent
+**Status:** done
 **Type:** spec
 
 ## Problem Statement
@@ -66,3 +66,12 @@ Upgrade TravelApp's Flutter client into a 5-tab stateful shell anchored by a flo
 - **Design System Artifact:** `ui-ux-pro-max --design-system --persist` generates the persistent design tokens and rules (`MASTER.md`) for TravelApp to keep styling consistent across tickets.
 - **ADRs:** Extends `ADR-0001`..`ADR-0004` with `ADR-0005` covering the Hybrid Liquid Glass 5-tab shell and `Destination`-wide TikTok-style `Review` feed boundaries.
 - **Existing tests preservation:** All existing 33 Rust tests and 30 Flutter tests must remain green alongside new vertical-slice tests, and `tool/smoke.ps1` (`GLOSSARY.md` `_Avoid_` scan, LF migrations, `flutter analyze`, `flutter test`, `flutter build apk --debug`, `cargo fmt`, `cargo clippy`, `cargo test`) remains the release gate.
+
+## Sau review 2026-12-02
+
+Tickets 01–05 đã merge vào `main`. Chụp màn hình app thật + đối chiếu code thấy lệch; phần sửa nằm trong [review-fixes/spec.md](../review-fixes/spec.md):
+
+- US 12/13: `video_stream_url` luôn rỗng nên không bao giờ phát video; mọi card là Rich Story Card. Nay phát TikTok thật bằng Embed Player ([ADR-0006](../../docs/adr/0006-tiktok-embed-player-in-video-feed.md), đảo mục Out of Scope về WebView).
+- US 11: "Xem Video Review" từ `Itinerary` vẫn mở trang riêng thay vì chuyển sang tab `Video`.
+- US 18: "Mở video gốc" dẫn tới link giả của dữ liệu seed.
+- US 4/19: tab `Video` ở Light mode trộn app bar sáng trên feed tối, chữ thanh menu xám trên xám; Lottie `empty` hiện khối tĩnh; marker bản đồ đè nhau; chữ bị cắt/xuống dòng; chữ UI lẫn thuật ngữ dev.

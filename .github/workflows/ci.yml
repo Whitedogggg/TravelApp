@@ -17,11 +17,10 @@ jobs:
             exit 1
           fi
       - name: Check GLOSSARY.md avoided terms
+        shell: pwsh
         run: |
-          if grep -rnE -i '\b(venue|poi|spot|trip plan|price_mode|price level|buyer|customer|account|location|region|city-only|feedback|comment|embedding|social post|scrape|schedule)\b|địa điểm|điểm đến' backend/src backend/tests app/lib app/test; then
-            echo "GLOSSARY.md _Avoid_ term detected"
-            exit 1
-          fi
+          ./tool/glossary-scan.tests.ps1
+          ./tool/glossary-scan.ps1
 
   backend:
     runs-on: ubuntu-latest

@@ -1379,9 +1379,11 @@ void main() {
 
     final resolved = feedItem.resolvePlaceSummary();
     expect(resolved, isNotNull);
-    expect(resolved!.avgDurationMins, 0);
-    expect(resolved.verifiedReviewCount, 0);
-    expect(resolved.unverifiedReviewCount, 0);
+    expect(resolved!.avgDurationMins, isNull);
+    expect(resolved.priceMin, isNull);
+    expect(resolved.priceMax, isNull);
+    expect(resolved.verifiedReviewCount, isNull);
+    expect(resolved.unverifiedReviewCount, isNull);
 
     final favoriteStore = InMemoryFavoritePlacesStore();
     await favoriteStore.saveFavorite(

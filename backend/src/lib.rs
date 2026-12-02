@@ -189,7 +189,7 @@ async fn fetch_destination_places(
     let rows = sqlx::query(
         "SELECT p.place_id, p.name, p.place_type, p.budget_tier, p.est_cost, p.price_min, \
          p.price_max, p.avg_duration_mins, ST_Y(p.coords::geometry) AS lat, \
-         ST_X(p.coords::geometry) AS lng, \
+         ST_X(p.coords::geometry) AS lng, p.is_sample, \
          ST_ClusterDBSCAN(p.coords::geometry, eps := 0.018, minpoints := 1) OVER () AS cluster_id, \
          p.tags \
          FROM places p \
@@ -296,6 +296,7 @@ async fn fetch_destination_places(
             lng: row.get("lng"),
             cluster_id: row.get("cluster_id"),
             tags: row.get("tags"),
+            is_sample: row.get("is_sample"),
             review_chunks,
         });
     }

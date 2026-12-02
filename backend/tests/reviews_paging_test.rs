@@ -58,9 +58,9 @@ async fn get_place_reviews_returns_paginated_items_with_network_flag_and_sources
     assert_eq!(first_item["review_id"], "rev-dl-bm-1");
     assert_eq!(
         first_item["source_url"],
-        "https://www.tiktok.com/@dalatangi/video/731001"
+        "https://example.com/du-lieu-mau/rev-dl-bm-1"
     );
-    assert_eq!(first_item["attribution"], "@dalatangi (TikTok)");
+    assert_eq!(first_item["attribution"], "@du_lieu_mau (Dữ liệu mẫu)");
     assert_eq!(first_item["verification_status"], "unverified");
     assert!(
         !first_item["cleaned_summary"]
@@ -100,9 +100,9 @@ async fn get_place_reviews_returns_paginated_items_with_network_flag_and_sources
     assert_eq!(items_1[0]["review_id"], "rev-dl-bm-2");
     assert_eq!(
         items_1[0]["source_url"],
-        "https://www.youtube.com/watch?v=dlbm002"
+        "https://example.com/du-lieu-mau/rev-dl-bm-2"
     );
-    assert_eq!(items_1[0]["attribution"], "Ẩm Thực Đà Lạt (YouTube)");
+    assert_eq!(items_1[0]["attribution"], "@du_lieu_mau (Dữ liệu mẫu)");
 }
 
 async fn reset_test_destination(pool: &sqlx::PgPool, destination_id: &str) {
@@ -201,6 +201,10 @@ async fn get_place_reviews_preserves_stable_ordering_and_clamps_limit() {
     assert_eq!(p1["has_more"], true);
     assert_eq!(p2["has_more"], false);
     assert_eq!(p0["total_count"], 5);
+    assert_eq!(
+        p0["items"][0]["is_sample"], false,
+        "non-seed reviews are not sample"
+    );
 
     let paged_ids: Vec<&str> = p0["items"]
         .as_array()

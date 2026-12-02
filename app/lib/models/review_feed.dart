@@ -19,6 +19,7 @@ class ReviewFeedItem {
     this.estCost,
     this.lat,
     this.lng,
+    this.isSample = false,
   });
 
   final String reviewId;
@@ -38,6 +39,9 @@ class ReviewFeedItem {
   final double? lat;
   final double? lng;
 
+  /// Dev seed data ("Dữ liệu mẫu"): its source link is fake, so link actions are hidden.
+  final bool isSample;
+
   /// Resolves a grounded [PlaceSummary] from this feed item's metadata or
   /// [fallbackPlace]. Returns `null` if identity or DB coordinates are absent.
   PlaceSummary? resolvePlaceSummary({
@@ -56,21 +60,22 @@ class ReviewFeedItem {
       return null;
     }
 
-    final resolvedCost = estCost ?? fallbackPlace?.estCost ?? 0;
+    // Fields the feed does not carry stay null instead of placeholder values.
     return PlaceSummary(
       placeId: resolvedId,
       name: resolvedName,
       placeType: placeType ?? fallbackPlace?.placeType ?? PlaceType.sightseeing,
       budgetTier: budgetTier ?? fallbackPlace?.budgetTier ?? BudgetTier.saving,
-      estCost: resolvedCost,
-      priceMin: fallbackPlace?.priceMin ?? resolvedCost,
-      priceMax: fallbackPlace?.priceMax ?? resolvedCost,
-      avgDurationMins: fallbackPlace?.avgDurationMins ?? 0,
+      estCost: estCost ?? fallbackPlace?.estCost,
+      priceMin: fallbackPlace?.priceMin,
+      priceMax: fallbackPlace?.priceMax,
+      avgDurationMins: fallbackPlace?.avgDurationMins,
       lat: resolvedLat,
       lng: resolvedLng,
-      verifiedReviewCount: fallbackPlace?.verifiedReviewCount ?? 0,
-      unverifiedReviewCount: fallbackPlace?.unverifiedReviewCount ?? 0,
+      verifiedReviewCount: fallbackPlace?.verifiedReviewCount,
+      unverifiedReviewCount: fallbackPlace?.unverifiedReviewCount,
       verificationStatus: verificationStatus,
+      isSample: isSample || (fallbackPlace?.isSample ?? false),
     );
   }
 
@@ -104,6 +109,7 @@ class ReviewFeedItem {
       estCost: (json['est_cost'] as num?)?.toInt(),
       lat: (json['lat'] as num?)?.toDouble(),
       lng: (json['lng'] as num?)?.toDouble(),
+      isSample: json['is_sample'] as bool? ?? false,
     );
   }
 }

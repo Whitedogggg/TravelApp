@@ -11,6 +11,7 @@ import 'package:travelapp/services/favorite_places_store.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
 import 'package:travelapp/services/itinerary_snapshot_store.dart';
 import 'package:travelapp/services/review_video_controller.dart';
+import 'package:travelapp/theme/app_theme.dart';
 import 'package:travelapp/widgets/liquid_glass.dart';
 import 'package:travelapp/widgets/liquid_glass_bottom_bar.dart';
 import 'package:travelapp/widgets/lottie_state_view.dart';
@@ -42,6 +43,10 @@ class TravelShell extends StatefulWidget {
 }
 
 class _TravelShellState extends State<TravelShell> {
+  /// The Video tab is always dark (feed, app bar and menu bar) regardless of
+  /// platform brightness, like a full-screen video player.
+  static final ThemeData _videoTheme = AppTheme.nightObsidian();
+
   TravelTab _selectedTab = TravelTab.home;
   Itinerary? _activeItinerary;
   SavedItinerarySnapshot? _externalSnapshot;
@@ -115,8 +120,9 @@ class _TravelShellState extends State<TravelShell> {
 
     if (!mounted) return;
     setState(() {
-      _favoritePlaceIds =
-          Set.unmodifiable(favorites.map((item) => item.placeId));
+      _favoritePlaceIds = Set.unmodifiable(
+        favorites.map((item) => item.placeId),
+      );
       _savedCount = snapshots.length + _favoritePlaceIds.length;
     });
   }
@@ -293,26 +299,29 @@ class _TravelShellState extends State<TravelShell> {
                 onGoHome: () => _selectTab(TravelTab.home),
               ),
             ),
-            TickerMode(
-              enabled: _selectedTab == TravelTab.video,
-              child: _ShellVideoTab(
-                isActive: _selectedTab == TravelTab.video,
-                activeDestination: _activeDestination,
-                targetPlace: _videoTargetPlace,
-                reviewsApiClient: _reviewsClient,
-                videoControllerFactory: widget.videoControllerFactory,
-                externalUrlLauncher: widget.externalUrlLauncher,
-                favoritePlaceIds: _favoritePlaceIds,
-                onSaveFavoritePlace: _handleSaveFavoritePlace,
-                onToggleFavoritePlace: _handleToggleFavoritePlace,
-                onFocusPlaceOnMap: (place) => _handleFocusPlaceOnMap(
-                  _activeDestination.destinationId,
-                  place,
+            Theme(
+              data: _videoTheme,
+              child: TickerMode(
+                enabled: _selectedTab == TravelTab.video,
+                child: _ShellVideoTab(
+                  isActive: _selectedTab == TravelTab.video,
+                  activeDestination: _activeDestination,
+                  targetPlace: _videoTargetPlace,
+                  reviewsApiClient: _reviewsClient,
+                  videoControllerFactory: widget.videoControllerFactory,
+                  externalUrlLauncher: widget.externalUrlLauncher,
+                  favoritePlaceIds: _favoritePlaceIds,
+                  onSaveFavoritePlace: _handleSaveFavoritePlace,
+                  onToggleFavoritePlace: _handleToggleFavoritePlace,
+                  onFocusPlaceOnMap: (place) => _handleFocusPlaceOnMap(
+                    _activeDestination.destinationId,
+                    place,
+                  ),
+                  onClearTargetPlace: () {
+                    setState(() => _videoTargetPlace = null);
+                  },
+                  onGoHome: () => _selectTab(TravelTab.home),
                 ),
-                onClearTargetPlace: () {
-                  setState(() => _videoTargetPlace = null);
-                },
-                onGoHome: () => _selectTab(TravelTab.home),
               ),
             ),
             TickerMode(
@@ -354,10 +363,15 @@ class _TravelShellState extends State<TravelShell> {
           top: false,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-            child: LiquidGlassBottomBar(
-              selectedTab: _selectedTab,
-              onSelectTab: _selectTab,
-              savedCount: _savedCount,
+            child: Theme(
+              data: _selectedTab == TravelTab.video
+                  ? _videoTheme
+                  : Theme.of(context),
+              child: LiquidGlassBottomBar(
+                selectedTab: _selectedTab,
+                onSelectTab: _selectTab,
+                savedCount: _savedCount,
+              ),
             ),
           ),
         ),
@@ -406,7 +420,7 @@ class _ShellVideoTab extends StatelessWidget {
           : 'Video Review • ${activeDestination.name}';
 
       return Scaffold(
-        backgroundColor: Colors.transparent,
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         appBar: AppBar(title: Text(headerTitle)),
         body: ReviewVideoFeed(
           isActive: isActive,
@@ -428,7 +442,7 @@ class _ShellVideoTab extends StatelessWidget {
     }
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(title: const Text('Video Review')),
       body: Center(
         child: Padding(
@@ -437,8 +451,7 @@ class _ShellVideoTab extends StatelessWidget {
             child: LottieStateView(
               state: LottieVisualState.empty,
               title: 'Video Review theo điểm đến',
-              subtitle:
-                  'Cần kết nối mạng để xem Video Review theo điểm đến.',
+              subtitle: 'Cần kết nối mạng để xem Video Review theo điểm đến.',
               action: FilledButton.icon(
                 onPressed: onGoHome,
                 icon: const Icon(Icons.play_arrow_rounded),

@@ -100,21 +100,24 @@ class PlaceSummary {
     required this.verifiedReviewCount,
     required this.unverifiedReviewCount,
     required this.verificationStatus,
+    this.isSample = false,
   });
 
   final String placeId;
   final String name;
   final PlaceType placeType;
   final BudgetTier budgetTier;
-  final int estCost;
-  final int priceMin;
-  final int priceMax;
-  final int avgDurationMins;
+  // Nullable: a `Place` built from a `Review` feed item may not know these.
+  final int? estCost;
+  final int? priceMin;
+  final int? priceMax;
+  final int? avgDurationMins;
   final double lat;
   final double lng;
-  final int verifiedReviewCount;
-  final int unverifiedReviewCount;
+  final int? verifiedReviewCount;
+  final int? unverifiedReviewCount;
   final ReviewVerificationStatus verificationStatus;
+  final bool isSample;
 
   factory PlaceSummary.fromItineraryItem(ItineraryItem item) {
     final reviewStatus = item.reviewSummary?.verificationStatus ??
@@ -136,6 +139,7 @@ class PlaceSummary {
       unverifiedReviewCount:
           reviewStatus == ReviewVerificationStatus.unverified ? chunkCount : 0,
       verificationStatus: reviewStatus,
+      isSample: item.isSample,
     );
   }
 
@@ -157,6 +161,7 @@ class PlaceSummary {
       verificationStatus: ReviewVerificationStatus.fromWire(
         json['verification_status'] as String,
       ),
+      isSample: json['is_sample'] as bool? ?? false,
     );
   }
 }

@@ -180,6 +180,9 @@ class AppTheme {
       scaffoldBackground: const Color(0xFFF0F9FF),
       buttonForeground: const Color(0xFF0369A1),
       cardBorderColor: const Color(0xFFBAE6FD),
+      // Orange-700 so white CTA text clears 4.5:1 (orange-600 only reaches ~4.1).
+      ctaBackground: const Color(0xFFC2410C),
+      onCta: const Color(0xFFFFFFFF),
       glass: AppGlassPalette.light,
     );
   }
@@ -217,6 +220,8 @@ class AppTheme {
       scaffoldBackground: const Color(0xFF050D1A),
       buttonForeground: const Color(0xFF38BDF8),
       cardBorderColor: const Color(0x8038BDF8),
+      ctaBackground: scheme.secondary,
+      onCta: scheme.onSecondary,
       glass: AppGlassPalette.dark,
     );
   }
@@ -227,6 +232,8 @@ class AppTheme {
     required Color scaffoldBackground,
     required Color buttonForeground,
     required Color cardBorderColor,
+    required Color ctaBackground,
+    required Color onCta,
     required AppGlassPalette glass,
   }) {
     return ThemeData(
@@ -250,8 +257,11 @@ class AppTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: scheme.secondary,
-          foregroundColor: scheme.onSecondary,
+          backgroundColor: ctaBackground,
+          foregroundColor: onCta,
+          // Opaque, clearly muted disabled state that still keeps >= 4.5:1 text.
+          disabledBackgroundColor: scheme.surfaceContainerHighest,
+          disabledForegroundColor: scheme.onSurfaceVariant,
           minimumSize: const Size(48, 48),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),

@@ -718,6 +718,8 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
             const Text('Ngân sách:'),
             const SizedBox(height: 6),
             SegmentedButton<BudgetMode>(
+              // The tick icon pushed labels onto two lines at 375dp; the fill already marks selection.
+              showSelectedIcon: false,
               segments: const [
                 ButtonSegment<BudgetMode>(
                   value: BudgetMode.saving,
@@ -1201,6 +1203,10 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                                   item.name,
                                   style: theme.textTheme.titleSmall,
                                 ),
+                                if (item.isSample) ...[
+                                  const SizedBox(height: 2),
+                                  const SampleDataPill(),
+                                ],
                                 const SizedBox(height: 2),
                                 Text(
                                   '${item.timeSlot.displayLabel} • ${item.placeType.displayLabel} • '
@@ -1314,20 +1320,23 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
               ),
             ],
           const SizedBox(height: 4),
-          for (final source in review.sources)
-            InkWell(
-              onTap: () => copySourceUrlWithFeedback(context, source.sourceUrl),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Text(
-                  'Nguồn: ${source.attribution} — ${source.sourceUrl}',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.primary,
-                    decoration: TextDecoration.underline,
+          // Seed `Place`s only carry sample `Review`s whose links are fake.
+          if (!item.isSample)
+            for (final source in review.sources)
+              InkWell(
+                onTap: () =>
+                    copySourceUrlWithFeedback(context, source.sourceUrl),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Text(
+                    'Nguồn: ${source.attribution} — ${source.sourceUrl}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.primary,
+                      decoration: TextDecoration.underline,
+                    ),
                   ),
                 ),
               ),
-            ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: widget.onOpenPlaceVideo == null
@@ -1537,8 +1546,10 @@ class _DestinationPlacesSheetState extends State<_DestinationPlacesSheet> {
                                         title: Text(place.name),
                                         subtitle: Text(
                                           '${place.placeType.displayLabel} • ${place.budgetTier.priceLabel}\n'
-                                          'Khoảng giá: ${formatPriceRange(place.priceMin, place.priceMax, 'VND')} • ${place.avgDurationMins} phút\n'
-                                          'Review: ${place.verifiedReviewCount} đã kiểm chứng / ${place.unverifiedReviewCount} chưa kiểm chứng',
+                                          // Destination places API always returns these fields.
+                                          'Khoảng giá: ${formatPriceRange(place.priceMin!, place.priceMax!, 'VND')} • ${place.avgDurationMins} phút\n'
+                                          'Review: ${place.verifiedReviewCount} đã kiểm chứng / ${place.unverifiedReviewCount} chưa kiểm chứng'
+                                          '${place.isSample ? '\n$sampleDataLabel' : ''}',
                                         ),
                                         trailing: Column(
                                           mainAxisSize: MainAxisSize.min,
@@ -1547,7 +1558,7 @@ class _DestinationPlacesSheetState extends State<_DestinationPlacesSheet> {
                                           children: [
                                             Text(
                                               formatCurrency(
-                                                place.estCost,
+                                                place.estCost!,
                                                 'VND',
                                               ),
                                               style: theme.textTheme.labelMedium,

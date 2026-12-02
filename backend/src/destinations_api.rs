@@ -57,6 +57,7 @@ pub struct PlaceSummary {
     pub verified_review_count: i64,
     pub unverified_review_count: i64,
     pub verification_status: ReviewVerificationStatus,
+    pub is_sample: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -230,7 +231,7 @@ pub(crate) async fn list_destination_places(
 
     let rows = sqlx::query(
         "SELECT p.place_id, p.name, p.place_type, p.budget_tier, p.est_cost, \
-         p.price_min, p.price_max, p.avg_duration_mins, \
+         p.price_min, p.price_max, p.avg_duration_mins, p.is_sample, \
          ST_Y(p.coords::geometry) AS lat, ST_X(p.coords::geometry) AS lng, \
          COUNT(r.review_id) FILTER (WHERE r.is_verified = TRUE)::BIGINT AS verified_review_count, \
          COUNT(r.review_id) FILTER (WHERE r.is_verified = FALSE)::BIGINT AS unverified_review_count \
@@ -240,7 +241,7 @@ pub(crate) async fn list_destination_places(
            AND ($2::text IS NULL OR p.place_type = $2) \
            AND ($3::text IS NULL OR p.budget_tier = $3) \
          GROUP BY p.place_id, p.name, p.place_type, p.budget_tier, p.est_cost, \
-                  p.price_min, p.price_max, p.avg_duration_mins, p.coords \
+                  p.price_min, p.price_max, p.avg_duration_mins, p.coords, p.is_sample \
          ORDER BY p.place_id ASC \
          LIMIT $4 OFFSET $5",
     )
@@ -289,6 +290,7 @@ pub(crate) async fn list_destination_places(
             verified_review_count,
             unverified_review_count,
             verification_status,
+            is_sample: row.get("is_sample"),
         });
     }
 

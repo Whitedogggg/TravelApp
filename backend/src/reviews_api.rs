@@ -33,6 +33,7 @@ pub struct ReviewFeedItem {
     pub highlighted_foods: Vec<String>,
     pub cost_tips: Vec<String>,
     pub experience_notes: Vec<String>,
+    pub is_sample: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -71,6 +72,7 @@ struct ReviewRow {
     source_url: String,
     attribution: String,
     is_verified: bool,
+    is_sample: bool,
 }
 
 struct DestinationReviewRow {
@@ -125,6 +127,7 @@ fn build_feed_item(review: ReviewRow, chunks: Vec<ChunkRow>) -> ReviewFeedItem {
         highlighted_foods: highlighted_foods.items,
         cost_tips: cost_tips.items,
         experience_notes: experience_notes.items,
+        is_sample: review.is_sample,
     }
 }
 
@@ -226,7 +229,7 @@ pub(crate) async fn get_place_reviews(
     .map_err(|err| ApiError::Internal(err.to_string()))?;
 
     let review_rows = sqlx::query(
-        "SELECT r.review_id, r.source_url, r.attribution, r.is_verified \
+        "SELECT r.review_id, r.source_url, r.attribution, r.is_verified, r.is_sample \
          FROM reviews r \
          WHERE r.place_id = $1 \
            AND EXISTS (SELECT 1 FROM review_chunks rc WHERE rc.review_id = r.review_id) \
@@ -247,6 +250,7 @@ pub(crate) async fn get_place_reviews(
             source_url: row.get("source_url"),
             attribution: row.get("attribution"),
             is_verified: row.get("is_verified"),
+            is_sample: row.get("is_sample"),
         })
         .collect();
 
@@ -309,7 +313,7 @@ pub(crate) async fn get_destination_reviews(
     .map_err(|err| ApiError::Internal(err.to_string()))?;
 
     let rows = sqlx::query(
-        "SELECT r.review_id, r.source_url, r.attribution, r.is_verified, \
+        "SELECT r.review_id, r.source_url, r.attribution, r.is_verified, r.is_sample, \
                 p.place_id, p.name AS place_name, p.place_type, p.budget_tier, p.est_cost, \
                 ST_Y(p.coords::geometry) AS lat, ST_X(p.coords::geometry) AS lng \
          FROM reviews r \
@@ -341,6 +345,7 @@ pub(crate) async fn get_destination_reviews(
             source_url: row.get("source_url"),
             attribution: row.get("attribution"),
             is_verified: row.get("is_verified"),
+            is_sample: row.get("is_sample"),
         };
         review_ids.push(review.review_id.clone());
         destination_rows.push(DestinationReviewRow {
@@ -399,6 +404,7 @@ mod tests {
                 source_url: "https://www.youtube.com/watch?v=empty".to_string(),
                 attribution: "Test Channel".to_string(),
                 is_verified: true,
+                is_sample: false,
             },
             Vec::new(),
         );

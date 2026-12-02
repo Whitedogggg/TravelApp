@@ -1007,4 +1007,180 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+
+  testWidgets(
+    'Sample Review shows Dữ liệu mẫu without external-link actions while a real Review keeps them',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const sampleUrl = 'https://example.com/du-lieu-mau/rev-dl-bm-1';
+      final apiClient = _FakeRailApiClient(
+        destinationReviews: const {
+          'da-lat': DestinationReviewsPage(
+            destinationId: 'da-lat',
+            totalCount: 2,
+            hasMore: false,
+            requiresNetwork: true,
+            items: [
+              ReviewFeedItem(
+                placeId: 'dl-banh-mi-xiu-mai-bh',
+                placeName: 'Bánh Mì Xíu Mại Bé Linh',
+                lat: 11.9389,
+                lng: 108.4352,
+                reviewId: 'rev-dl-bm-1',
+                sourceUrl: sampleUrl,
+                attribution: '@du_lieu_mau (Dữ liệu mẫu)',
+                verificationStatus: ReviewVerificationStatus.unverified,
+                cleanedSummary: 'Xíu mại nóng hổi.',
+                highlightedFoods: [],
+                costTips: [],
+                isSample: true,
+              ),
+              ReviewFeedItem(
+                placeId: 'dl-an-cafe',
+                placeName: 'An Cafe',
+                lat: 11.94,
+                lng: 108.43,
+                reviewId: 'rev-real-1',
+                sourceUrl: 'https://www.tiktok.com/@real/video/1',
+                attribution: '@real (TikTok)',
+                verificationStatus: ReviewVerificationStatus.verified,
+                cleanedSummary: 'Cà phê view đồi.',
+                highlightedFoods: [],
+                costTips: [],
+              ),
+            ],
+          ),
+        },
+      );
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: TravelApp(
+            apiClient: apiClient,
+            destinationsApiClient: apiClient,
+            reviewsApiClient: apiClient,
+            favoritePlacesStore: InMemoryFavoritePlacesStore(),
+            videoControllerFactory: _FakeVideoControllerFactory(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Video'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Dữ liệu mẫu'), findsWidgets);
+      expect(find.byKey(const Key('video-open-source-button-0')), findsNothing);
+      expect(
+        find.byKey(const Key('video-rich-card-open-source')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const Key('video-rich-card-copy-source')),
+        findsNothing,
+      );
+      expect(find.text(sampleUrl), findsNothing);
+
+      await tester.tap(find.byKey(const Key('video-detail-sheet-button-0')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('review-detail-open-source')), findsNothing);
+      expect(find.byKey(const Key('review-detail-copy-source')), findsNothing);
+      expect(find.text(sampleUrl), findsNothing);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      await tester.drag(find.byType(PageView), const Offset(0, -500));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Dữ liệu mẫu'), findsNothing);
+      expect(
+        find.byKey(const Key('video-open-source-button-1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('video-rich-card-open-source')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'A Place opened from Video without a DB summary shows no duration, price or review counts',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final apiClient = _FakeRailApiClient(
+        destinationReviews: const {
+          'da-lat': DestinationReviewsPage(
+            destinationId: 'da-lat',
+            totalCount: 1,
+            hasMore: false,
+            requiresNetwork: true,
+            items: [
+              ReviewFeedItem(
+                placeId: 'dl-not-in-db-page',
+                placeName: 'Quán Chưa Tải',
+                placeType: PlaceType.eating,
+                budgetTier: BudgetTier.saving,
+                estCost: 30000,
+                lat: 11.9389,
+                lng: 108.4352,
+                reviewId: 'rev-no-summary',
+                sourceUrl: 'https://www.tiktok.com/@real/video/2',
+                attribution: '@real (TikTok)',
+                verificationStatus: ReviewVerificationStatus.unverified,
+                cleanedSummary: 'Ngon.',
+                highlightedFoods: [],
+                costTips: [],
+              ),
+            ],
+          ),
+        },
+      );
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: TravelApp(
+            apiClient: apiClient,
+            destinationsApiClient: apiClient,
+            reviewsApiClient: apiClient,
+            favoritePlacesStore: InMemoryFavoritePlacesStore(),
+            videoControllerFactory: _FakeVideoControllerFactory(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Video'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('video-map-jump-button-0')));
+      await tester.pumpAndSettle();
+
+      final inspector = find.byKey(const Key('destination-place-inspector'));
+      expect(inspector, findsOneWidget);
+      expect(
+        find.descendant(of: inspector, matching: find.text('Quán Chưa Tải')),
+        findsOneWidget,
+      );
+      for (final placeholder in ['phút', 'VND', 'Miễn phí', 'Review:']) {
+        expect(
+          find.descendant(
+            of: inspector,
+            matching: find.textContaining(placeholder),
+          ),
+          findsNothing,
+          reason: 'unknown field must be omitted: $placeholder',
+        );
+      }
+    },
+  );
 }

@@ -278,6 +278,7 @@ class ItineraryItem {
     this.distanceFromPrevKm,
     this.clusterId,
     this.reviewSummary,
+    this.isSample = false,
   });
 
   final int order;
@@ -300,6 +301,7 @@ class ItineraryItem {
   final double? distanceFromPrevKm;
   final int? clusterId;
   final PlaceReviewSummary? reviewSummary;
+  final bool isSample;
 
   factory ItineraryItem.fromJson(Map<String, dynamic> json) {
     final estCost = (json['est_cost'] as num).toInt();
@@ -326,6 +328,7 @@ class ItineraryItem {
       clusterId: (json['cluster_id'] as num?)?.toInt(),
       reviewSummary:
           rawReview != null ? PlaceReviewSummary.fromJson(rawReview) : null,
+      isSample: json['is_sample'] as bool? ?? false,
     );
   }
 
@@ -349,6 +352,7 @@ class ItineraryItem {
           'distance_from_prev_km': distanceFromPrevKm,
         if (clusterId != null) 'cluster_id': clusterId,
         if (reviewSummary != null) 'review_summary': reviewSummary!.toJson(),
+        if (isSample) 'is_sample': true,
       };
 }
 

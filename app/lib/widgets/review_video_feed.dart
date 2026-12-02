@@ -770,6 +770,10 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
           ],
           const SizedBox(height: 6),
         ],
+        if (item.isSample) ...[
+          const SampleDataPill(),
+          const SizedBox(height: 6),
+        ],
         Row(
           children: [
             Expanded(
@@ -834,24 +838,26 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
             ),
           ),
         ],
-        const SizedBox(height: 6),
-        InkWell(
-          onTap: () => copySourceUrlWithFeedback(context, item.sourceUrl),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Text(
-              item.sourceUrl,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Color(0xFF7DD3FC),
-                fontSize: 12,
-                decoration: TextDecoration.underline,
-                decorationColor: Color(0xFF7DD3FC),
+        if (!item.isSample) ...[
+          const SizedBox(height: 6),
+          InkWell(
+            onTap: () => copySourceUrlWithFeedback(context, item.sourceUrl),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Text(
+                item.sourceUrl,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Color(0xFF7DD3FC),
+                  fontSize: 12,
+                  decoration: TextDecoration.underline,
+                  decorationColor: Color(0xFF7DD3FC),
+                ),
               ),
             ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -924,18 +930,20 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
             semanticsLabel: 'Chi tiết Review',
             onTap: () => _showReviewDetailSheet(context, item),
           ),
-          const SizedBox(height: 8),
-          _RailActionButton(
-            buttonKey: Key('video-open-source-button-$index'),
-            icon: Icons.open_in_new_rounded,
-            label: 'Mở gốc',
-            semanticsLabel: 'Mở video gốc',
-            onTap: () => openSourceUrlWithFallback(
-              context,
-              item.sourceUrl,
-              externalUrlLauncher: widget.externalUrlLauncher,
+          if (!item.isSample) ...[
+            const SizedBox(height: 8),
+            _RailActionButton(
+              buttonKey: Key('video-open-source-button-$index'),
+              icon: Icons.open_in_new_rounded,
+              label: 'Mở gốc',
+              semanticsLabel: 'Mở video gốc',
+              onTap: () => openSourceUrlWithFallback(
+                context,
+                item.sourceUrl,
+                externalUrlLauncher: widget.externalUrlLauncher,
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -958,9 +966,11 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
                 color: Color(0xFF7DD3FC),
               ),
               const SizedBox(height: 10),
-              const Text(
-                'Link video gốc (cần mạng để mở)',
-                style: TextStyle(
+              Text(
+                item.isSample
+                    ? '$sampleDataLabel — không có video gốc'
+                    : 'Link video gốc (cần mạng để mở)',
+                style: const TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.w600,
                   fontSize: 15,
@@ -976,6 +986,7 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
             ],
           ),
         ),
+        if (!item.isSample) ...[
         const SizedBox(height: 12),
         Wrap(
           spacing: 8,
@@ -1004,6 +1015,7 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
             ),
           ],
         ),
+        ],
       ],
     );
   }
@@ -1204,56 +1216,64 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
                         'Nguồn: ${item.attribution}',
                         style: theme.textTheme.labelLarge,
                       ),
-                      const SizedBox(height: 4),
-                      InkWell(
-                        onTap: () => copySourceUrlWithFeedback(
-                          sheetContext,
-                          item.sourceUrl,
-                          messenger: messenger,
+                      if (item.isSample) ...[
+                        const SizedBox(height: 4),
+                        const Align(
+                          alignment: Alignment.centerLeft,
+                          child: SampleDataPill(),
                         ),
-                        child: Text(
-                          item.sourceUrl,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.primary,
-                            decoration: TextDecoration.underline,
+                      ] else ...[
+                        const SizedBox(height: 4),
+                        InkWell(
+                          onTap: () => copySourceUrlWithFeedback(
+                            sheetContext,
+                            item.sourceUrl,
+                            messenger: messenger,
+                          ),
+                          child: Text(
+                            item.sourceUrl,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.primary,
+                              decoration: TextDecoration.underline,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      // Wrap (not Row+Expanded) so a narrow sheet moves a
-                      // button to the next run instead of breaking its label.
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          OutlinedButton.icon(
-                            key: const Key('review-detail-copy-source'),
-                            onPressed: () =>
-                                copyAttributionAndSourceWithFeedback(
-                              sheetContext,
-                              item.attribution,
-                              item.sourceUrl,
-                              messenger: messenger,
+                        const SizedBox(height: 12),
+                        // Wrap (not Row+Expanded) so a narrow sheet moves a
+                        // button to the next run instead of breaking its label.
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            OutlinedButton.icon(
+                              key: const Key('review-detail-copy-source'),
+                              onPressed: () =>
+                                  copyAttributionAndSourceWithFeedback(
+                                sheetContext,
+                                item.attribution,
+                                item.sourceUrl,
+                                messenger: messenger,
+                              ),
+                              icon: const Icon(Icons.copy, size: 16),
+                              label: const Text('Sao chép nguồn'),
                             ),
-                            icon: const Icon(Icons.copy, size: 16),
-                            label: const Text('Sao chép nguồn'),
-                          ),
-                          FilledButton.tonalIcon(
-                            key: const Key('review-detail-open-source'),
-                            onPressed: () => openSourceUrlWithFallback(
-                              sheetContext,
-                              item.sourceUrl,
-                              externalUrlLauncher: widget.externalUrlLauncher,
-                              messenger: messenger,
+                            FilledButton.tonalIcon(
+                              key: const Key('review-detail-open-source'),
+                              onPressed: () => openSourceUrlWithFallback(
+                                sheetContext,
+                                item.sourceUrl,
+                                externalUrlLauncher: widget.externalUrlLauncher,
+                                messenger: messenger,
+                              ),
+                              icon: const Icon(
+                                Icons.open_in_new_rounded,
+                                size: 16,
+                              ),
+                              label: const Text('Mở video gốc'),
                             ),
-                            icon: const Icon(
-                              Icons.open_in_new_rounded,
-                              size: 16,
-                            ),
-                            label: const Text('Mở video gốc'),
-                          ),
-                        ],
-                      ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),

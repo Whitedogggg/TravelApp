@@ -318,8 +318,9 @@ class _SavedItinerariesScreenState extends State<SavedItinerariesScreen> {
 
   Widget _buildFavoritePlaceCard(ThemeData theme, FavoritePlace place) {
     final priceAndDuration = <String>[
-      'Khoảng giá: ${formatPriceRange(place.priceMin, place.priceMax, place.currency)}',
-      if (place.avgDurationMins > 0) '${place.avgDurationMins} phút',
+      if (place.priceMin != null && place.priceMax != null)
+        'Khoảng giá: ${formatPriceRange(place.priceMin!, place.priceMax!, place.currency)}',
+      if ((place.avgDurationMins ?? 0) > 0) '${place.avgDurationMins} phút',
     ].join(' • ');
     return GlassSurface(
       padding: const EdgeInsets.all(14),

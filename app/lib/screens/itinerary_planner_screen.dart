@@ -3,17 +3,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:travelapp/models/destination.dart';
 import 'package:travelapp/models/itinerary.dart';
 import 'package:travelapp/screens/saved_itineraries_screen.dart';
-import 'package:travelapp/services/external_url_launcher.dart';
 import 'package:travelapp/services/favorite_places_store.dart';
 import 'package:travelapp/services/itinerary_api_client.dart';
 import 'package:travelapp/services/itinerary_snapshot_store.dart';
-import 'package:travelapp/services/review_video_controller.dart';
 import 'package:travelapp/widgets/itinerary_route_map.dart';
 import 'package:travelapp/widgets/liquid_glass.dart';
 import 'package:travelapp/widgets/lottie_state_view.dart';
 import 'package:travelapp/widgets/map_canvas_projection.dart';
 import 'package:travelapp/widgets/place_summary_widgets.dart';
-import 'package:travelapp/widgets/review_video_feed.dart';
 import 'package:travelapp/widgets/source_link_helper.dart';
 import 'package:travelapp/widgets/staggered_entrance.dart';
 
@@ -21,14 +18,12 @@ class ItineraryPlannerScreen extends StatefulWidget {
   const ItineraryPlannerScreen({
     super.key,
     required this.apiClient,
-    this.reviewsApiClient,
     this.destinationsApiClient,
-    this.videoControllerFactory,
     this.snapshotStore,
     this.favoritePlacesStore,
-    this.externalUrlLauncher,
     this.favoritePlaceIds,
     this.onFocusPlaceOnMap,
+    this.onOpenPlaceVideo,
     this.showSavedActionInAppBar = true,
     this.embeddedInShell = false,
     this.externalSnapshot,
@@ -119,14 +114,12 @@ class ItineraryPlannerScreen extends StatefulWidget {
   ];
 
   final ItineraryApiClient apiClient;
-  final PlaceReviewsApiClient? reviewsApiClient;
   final DestinationsApiClient? destinationsApiClient;
-  final ReviewVideoControllerFactory? videoControllerFactory;
   final ItinerarySnapshotStore? snapshotStore;
   final FavoritePlacesStore? favoritePlacesStore;
-  final ExternalUrlLauncher? externalUrlLauncher;
   final Set<String>? favoritePlaceIds;
   final ValueChanged<PlaceSummary>? onFocusPlaceOnMap;
+  final ValueChanged<PlaceTarget>? onOpenPlaceVideo;
   final bool showSavedActionInAppBar;
   final bool embeddedInShell;
   final SavedItinerarySnapshot? externalSnapshot;
@@ -179,9 +172,8 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
         _destinationsHasMore = page.hasMore;
         _destinationsNextOffset = page.offset + page.items.length;
         _destinationsPageLimit = page.limit;
-        final hasSelected = page.items.any(
-          (item) => item.destinationId == _selectedDestinationId,
-        );
+        final hasSelected = page.items
+            .any((item) => item.destinationId == _selectedDestinationId);
         if (!hasSelected) {
           _selectedDestinationId = page.items.first.destinationId;
         }
@@ -386,9 +378,8 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
       final favorites = await _favoriteStore.listFavorites();
       if (!mounted) return;
       setState(() {
-        _localFavoritePlaceIds = Set.unmodifiable(
-          favorites.map((item) => item.placeId),
-        );
+        _localFavoritePlaceIds =
+            Set.unmodifiable(favorites.map((item) => item.placeId));
       });
     } on MissingPluginException {
       // Widget tests without SharedPreferences mock keep empty favorites.
@@ -562,8 +553,10 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                     const LottieStateView(
                       state: LottieVisualState.loading,
                       size: 80,
-                      title: 'Đang lập Itinerary từ dữ liệu Place và Review đã lập chỉ mục...',
-                      subtitle: 'Chỉ dùng Place và ReviewChunk đã làm sạch trong cơ sở dữ liệu.',
+                      title:
+                          'Đang lập Itinerary từ dữ liệu Place và Review đã lập chỉ mục...',
+                      subtitle:
+                          'Chỉ dùng Place và ReviewChunk đã làm sạch trong cơ sở dữ liệu.',
                     ),
                     const SizedBox(height: 12),
                     const LinearProgressIndicator(),
@@ -573,10 +566,12 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
               const SizedBox(height: 12),
               _buildLoadingSkeleton(context),
             ],
-            if (_errorMessage != null)
-              _buildErrorBanner(context, _errorMessage!),
+            if (_errorMessage != null) _buildErrorBanner(context, _errorMessage!),
             if (!_isLoading && _itinerary == null && _errorMessage == null)
-              StaggeredEntrance(index: 1, child: _buildEmptyStateCard(context)),
+              StaggeredEntrance(
+                index: 1,
+                child: _buildEmptyStateCard(context),
+              ),
             if (_itinerary != null) _buildItineraryView(context, _itinerary!),
           ],
         ),
@@ -593,244 +588,249 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Lập Itinerary tự túc',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            key: ValueKey('destination-dropdown-$_selectedDestinationId'),
-            initialValue: _selectedDestinationId,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Destination',
-              border: OutlineInputBorder(),
+            Text(
+              'Lập Itinerary tự túc',
+              style: Theme.of(context).textTheme.titleMedium,
             ),
-            items: _destinations
-                .map(
-                  (dest) => DropdownMenuItem(
-                    value: dest.destinationId,
-                    child: Text(
-                      dest.displayLabel,
-                      overflow: TextOverflow.ellipsis,
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              key: ValueKey('destination-dropdown-$_selectedDestinationId'),
+              initialValue: _selectedDestinationId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Destination',
+                border: OutlineInputBorder(),
+              ),
+              items: _destinations
+                  .map(
+                    (dest) => DropdownMenuItem(
+                      value: dest.destinationId,
+                      child: Text(
+                        dest.displayLabel,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (value) {
+                if (value != null) {
+                  setState(() => _selectedDestinationId = value);
+                  widget.onDestinationChanged?.call(value);
+                }
+              },
+            ),
+            if (_destinationsClient != null) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _openDestinationPlacesSheet,
+                    icon: const Icon(Icons.place_outlined, size: 18),
+                    label: const Text('Xem Place đã lập chỉ mục'),
+                  ),
+                  if (_destinationsHasMore)
+                    OutlinedButton.icon(
+                      onPressed: _isLoadingMoreDestinations
+                          ? null
+                          : _loadMoreDestinations,
+                      icon: const Icon(Icons.expand_more, size: 18),
+                      label: Text(
+                        _isLoadingMoreDestinations
+                            ? 'Đang tải...'
+                            : 'Tải thêm Destination ($_destinationsTotalCount)',
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const Text('Số ngày:'),
+                const SizedBox(width: 12),
+                DropdownButton<int>(
+                  value: _selectedDays,
+                  items: List.generate(
+                    14,
+                    (idx) => DropdownMenuItem(
+                      value: idx + 1,
+                      child: Text('${idx + 1} ngày'),
                     ),
                   ),
-                )
-                .toList(),
-            onChanged: (value) {
-              if (value != null) {
-                setState(() => _selectedDestinationId = value);
-                widget.onDestinationChanged?.call(value);
-              }
-            },
-          ),
-          if (_destinationsClient != null) ...[
-            const SizedBox(height: 8),
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() => _selectedDays = value);
+                      _notifyPlanningConfigChanged();
+                    }
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const Text('Số người:'),
+                const SizedBox(width: 12),
+                DropdownButton<int>(
+                  value: _selectedTravelers,
+                  // Matches the server bound (1..=20 travelers).
+                  items: List.generate(
+                    20,
+                    (idx) => DropdownMenuItem(
+                      value: idx + 1,
+                      child: Text('${idx + 1} người'),
+                    ),
+                  ),
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() => _selectedTravelers = value);
+                    }
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            const Text('Trục ngân sách (BudgetMode):'),
+            const SizedBox(height: 6),
+            SegmentedButton<BudgetMode>(
+              segments: const [
+                ButtonSegment<BudgetMode>(
+                  value: BudgetMode.saving,
+                  label: Text('Tiết kiệm (saving)'),
+                ),
+                ButtonSegment<BudgetMode>(
+                  value: BudgetMode.comfort,
+                  label: Text('Thoải mái (comfort)'),
+                ),
+              ],
+              selected: {_selectedBudgetMode},
+              onSelectionChanged: (selection) {
+                if (selection.isNotEmpty) {
+                  setState(() => _selectedBudgetMode = selection.first);
+                  _notifyPlanningConfigChanged();
+                }
+              },
+            ),
+            const SizedBox(height: 6),
+            Text(
+              modeHelper,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            const Text('Sở thích tách biệt (preferences):'),
+            const SizedBox(height: 6),
             Wrap(
               spacing: 8,
               runSpacing: 4,
+              children: _preferenceOptions.entries.map((entry) {
+                final selected = _selectedPreferences.contains(entry.key);
+                return FilterChip(
+                  label: Text(entry.value),
+                  selected: selected,
+                  onSelected: (isSelected) {
+                    setState(() {
+                      if (isSelected) {
+                        _selectedPreferences.add(entry.key);
+                      } else {
+                        _selectedPreferences.remove(entry.key);
+                      }
+                    });
+                    _notifyPlanningConfigChanged();
+                  },
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 12),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text('Bộ lọc PostGIS nâng cao (tuỳ chọn)'),
               children: [
-                OutlinedButton.icon(
-                  onPressed: _openDestinationPlacesSheet,
-                  icon: const Icon(Icons.place_outlined, size: 18),
-                  label: const Text('Xem Place đã lập chỉ mục'),
-                ),
-                if (_destinationsHasMore)
-                  OutlinedButton.icon(
-                    onPressed: _isLoadingMoreDestinations
-                        ? null
-                        : _loadMoreDestinations,
-                    icon: const Icon(Icons.expand_more, size: 18),
-                    label: Text(
-                      _isLoadingMoreDestinations
-                          ? 'Đang tải...'
-                          : 'Tải thêm Destination ($_destinationsTotalCount)',
-                    ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Bán kính quanh trung tâm Destination:'),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: kPostgisRadiusOptions.map((option) {
+                          return ChoiceChip(
+                            label: Text(option.label),
+                            selected: _selectedRadiusKm == option.radiusKm,
+                            onSelected: (_) {
+                              setState(
+                                () => _selectedRadiusKm = option.radiusKm,
+                              );
+                            },
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 10),
+                      const Text('Loại Place:'),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: PlaceType.values.map((type) {
+                          final selected = _selectedPlaceTypes.contains(type);
+                          return FilterChip(
+                            label: Text(type.displayLabel),
+                            selected: selected,
+                            onSelected: (isSelected) {
+                              setState(() {
+                                if (isSelected) {
+                                  _selectedPlaceTypes.add(type);
+                                } else {
+                                  _selectedPlaceTypes.remove(type);
+                                }
+                              });
+                            },
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 10),
+                      const Text('BudgetTier của Place (tách biệt BudgetMode):'),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: BudgetTier.values.map((tier) {
+                          final selected = _selectedBudgetTiers.contains(tier);
+                          return FilterChip(
+                            label: Text('Tier: ${tier.wireValue}'),
+                            selected: selected,
+                            onSelected: (isSelected) {
+                              setState(() {
+                                if (isSelected) {
+                                  _selectedBudgetTiers.add(tier);
+                                } else {
+                                  _selectedBudgetTiers.remove(tier);
+                                }
+                              });
+                            },
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                   ),
+                ),
               ],
             ),
-          ],
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              const Text('Số ngày:'),
-              const SizedBox(width: 12),
-              DropdownButton<int>(
-                value: _selectedDays,
-                items: List.generate(
-                  14,
-                  (idx) => DropdownMenuItem(
-                    value: idx + 1,
-                    child: Text('${idx + 1} ngày'),
-                  ),
-                ),
-                onChanged: (value) {
-                  if (value != null) {
-                    setState(() => _selectedDays = value);
-                    _notifyPlanningConfigChanged();
-                  }
-                },
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: _isLoading ? null : _submit,
+                child: const Text('Tạo Itinerary'),
               ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              const Text('Số người:'),
-              const SizedBox(width: 12),
-              DropdownButton<int>(
-                value: _selectedTravelers,
-                // Matches the server bound (1..=20 travelers).
-                items: List.generate(
-                  20,
-                  (idx) => DropdownMenuItem(
-                    value: idx + 1,
-                    child: Text('${idx + 1} người'),
-                  ),
-                ),
-                onChanged: (value) {
-                  if (value != null) {
-                    setState(() => _selectedTravelers = value);
-                  }
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          const Text('Trục ngân sách (BudgetMode):'),
-          const SizedBox(height: 6),
-          SegmentedButton<BudgetMode>(
-            segments: const [
-              ButtonSegment<BudgetMode>(
-                value: BudgetMode.saving,
-                label: Text('Tiết kiệm (saving)'),
-              ),
-              ButtonSegment<BudgetMode>(
-                value: BudgetMode.comfort,
-                label: Text('Thoải mái (comfort)'),
-              ),
-            ],
-            selected: {_selectedBudgetMode},
-            onSelectionChanged: (selection) {
-              if (selection.isNotEmpty) {
-                setState(() => _selectedBudgetMode = selection.first);
-                _notifyPlanningConfigChanged();
-              }
-            },
-          ),
-          const SizedBox(height: 6),
-          Text(modeHelper, style: Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height: 12),
-          const Text('Sở thích tách biệt (preferences):'),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: _preferenceOptions.entries.map((entry) {
-              final selected = _selectedPreferences.contains(entry.key);
-              return FilterChip(
-                label: Text(entry.value),
-                selected: selected,
-                onSelected: (isSelected) {
-                  setState(() {
-                    if (isSelected) {
-                      _selectedPreferences.add(entry.key);
-                    } else {
-                      _selectedPreferences.remove(entry.key);
-                    }
-                  });
-                  _notifyPlanningConfigChanged();
-                },
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 12),
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            title: const Text('Bộ lọc PostGIS nâng cao (tuỳ chọn)'),
-            children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Bán kính quanh trung tâm Destination:'),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: kPostgisRadiusOptions.map((option) {
-                        return ChoiceChip(
-                          label: Text(option.label),
-                          selected: _selectedRadiusKm == option.radiusKm,
-                          onSelected: (_) {
-                            setState(() => _selectedRadiusKm = option.radiusKm);
-                          },
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 10),
-                    const Text('Loại Place:'),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: PlaceType.values.map((type) {
-                        final selected = _selectedPlaceTypes.contains(type);
-                        return FilterChip(
-                          label: Text(type.displayLabel),
-                          selected: selected,
-                          onSelected: (isSelected) {
-                            setState(() {
-                              if (isSelected) {
-                                _selectedPlaceTypes.add(type);
-                              } else {
-                                _selectedPlaceTypes.remove(type);
-                              }
-                            });
-                          },
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 10),
-                    const Text('BudgetTier của Place (tách biệt BudgetMode):'),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: BudgetTier.values.map((tier) {
-                        final selected = _selectedBudgetTiers.contains(tier);
-                        return FilterChip(
-                          label: Text('Tier: ${tier.wireValue}'),
-                          selected: selected,
-                          onSelected: (isSelected) {
-                            setState(() {
-                              if (isSelected) {
-                                _selectedBudgetTiers.add(tier);
-                              } else {
-                                _selectedBudgetTiers.remove(tier);
-                              }
-                            });
-                          },
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: _isLoading ? null : _submit,
-              child: const Text('Tạo Itinerary'),
             ),
-          ),
-        ],
-      ),
+          ],
+        ),
     );
   }
 
@@ -840,7 +840,8 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
         state: LottieVisualState.empty,
         size: 88,
         title: 'Sẵn sàng lập Itinerary tự túc',
-        subtitle: 'Chọn Destination, số ngày và BudgetMode rồi nhấn Tạo Itinerary từ dữ liệu Place và Review đã lập chỉ mục.',
+        subtitle:
+            'Chọn Destination, số ngày và BudgetMode rồi nhấn Tạo Itinerary từ dữ liệu Place và Review đã lập chỉ mục.',
       ),
     );
   }
@@ -853,7 +854,8 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
           state: LottieVisualState.savedOffline,
           size: 76,
           title: 'Lưu offline thành công',
-          subtitle: 'Mở lại bất cứ lúc nào trong tab Đã lưu mà không cần mạng hay gọi AI.',
+          subtitle:
+              'Mở lại bất cứ lúc nào trong tab Đã lưu mà không cần mạng hay gọi AI.',
           action: TextButton(
             onPressed: () => setState(() => _justSavedOffline = false),
             child: const Text('Đóng'),
@@ -864,9 +866,8 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
   }
 
   Widget _buildLoadingSkeleton(BuildContext context) {
-    final placeholderColor = Theme.of(context)
-        .colorScheme
-        .surfaceContainerHighest;
+    final placeholderColor =
+        Theme.of(context).colorScheme.surfaceContainerHighest;
     Widget bar(double widthFactor, double height) {
       return FractionallySizedBox(
         widthFactor: widthFactor,
@@ -949,9 +950,8 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
     final theme = Theme.of(context);
     return TintedGlassBanner(
       outerPadding: const EdgeInsets.only(bottom: 12),
-      backgroundColor: theme.colorScheme.secondaryContainer.withValues(
-        alpha: 0.72,
-      ),
+      backgroundColor:
+          theme.colorScheme.secondaryContainer.withValues(alpha: 0.72),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1058,7 +1058,9 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                     margin: const EdgeInsets.only(top: 8),
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.tertiaryContainer
+                      color: Theme.of(context)
+                          .colorScheme
+                          .tertiaryContainer
                           .withValues(alpha: 0.6),
                       borderRadius: BorderRadius.circular(8),
                     ),
@@ -1076,7 +1078,9 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                         Expanded(
                           child: Text(
                             itinerary.sourceQualityNote!,
-                            style: Theme.of(context).textTheme.bodySmall
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
                                 ?.copyWith(
                                   color: Theme.of(context)
                                       .colorScheme
@@ -1193,9 +1197,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                                 style: theme.textTheme.labelLarge,
                               ),
                               IconButton(
-                                key: ValueKey(
-                                  'favorite-toggle-${item.placeId}',
-                                ),
+                                key: ValueKey('favorite-toggle-${item.placeId}'),
                                 tooltip: isFav
                                     ? 'Bỏ lưu Place yêu thích'
                                     : 'Lưu Place yêu thích',
@@ -1227,100 +1229,10 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
     );
   }
 
-  void _openReviewVideoFeed(BuildContext context, ItineraryItem item) {
-    final reviewsClient =
-        widget.reviewsApiClient ??
-        (widget.apiClient is PlaceReviewsApiClient
-            ? widget.apiClient as PlaceReviewsApiClient
-            : HttpItineraryApiClient());
-    final itinerary = _itinerary;
-    final fallbackPlace = PlaceSummary.fromItineraryItem(item);
-    String? activePlaceId = item.placeId;
-    String? activePlaceName = item.name;
-    var routeFavoriteIds = _effectiveFavoriteIds;
-
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => StatefulBuilder(
-          builder: (routeContext, setRouteState) {
-            final title = activePlaceName != null
-                ? 'Video Review • $activePlaceName'
-                : 'Video Review • ${itinerary?.destinationName ?? item.name}';
-            return Scaffold(
-              appBar: AppBar(title: Text(title)),
-              body: ReviewVideoFeed(
-                placeId: activePlaceId,
-                placeName: activePlaceName,
-                fallbackPlace: activePlaceId != null ? fallbackPlace : null,
-                destinationId: itinerary?.destinationId,
-                destinationName: itinerary?.destinationName,
-                favoritePlaceIds: routeFavoriteIds,
-                onSaveFavoritePlace: (place) async {
-                  await _favoriteStore.saveFavorite(place);
-                  if (!mounted) return true;
-                  if (widget.favoritePlaceIds == null) {
-                    setState(() {
-                      _localFavoritePlaceIds = Set.unmodifiable({
-                        ..._localFavoritePlaceIds,
-                        place.placeId,
-                      });
-                    });
-                  }
-                  setRouteState(() {
-                    routeFavoriteIds = Set.unmodifiable({
-                      ...routeFavoriteIds,
-                      place.placeId,
-                    });
-                  });
-                  widget.onFavoritesChanged?.call();
-                  return true;
-                },
-                onToggleFavoritePlace: (place) async {
-                  final saved = await _favoriteStore.toggleFavorite(place);
-                  if (!mounted) return saved;
-                  final next = routeFavoriteIds.toSet();
-                  if (saved) {
-                    next.add(place.placeId);
-                  } else {
-                    next.remove(place.placeId);
-                  }
-                  if (widget.favoritePlaceIds == null) {
-                    setState(() {
-                      _localFavoritePlaceIds = Set.unmodifiable(next);
-                    });
-                  }
-                  setRouteState(() {
-                    routeFavoriteIds = Set.unmodifiable(next);
-                  });
-                  widget.onFavoritesChanged?.call();
-                  return saved;
-                },
-                onFocusPlaceOnMap: widget.onFocusPlaceOnMap == null
-                    ? null
-                    : (place) {
-                        Navigator.of(routeContext).pop();
-                        widget.onFocusPlaceOnMap!(place);
-                      },
-                onClearPlaceFilter: itinerary != null && activePlaceId != null
-                    ? () {
-                        setRouteState(() {
-                          activePlaceId = null;
-                          activePlaceName = null;
-                        });
-                      }
-                    : null,
-                reviewsApiClient: reviewsClient,
-                controllerFactory: widget.videoControllerFactory,
-                externalUrlLauncher: widget.externalUrlLauncher,
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _buildReviewEvidenceSection(BuildContext context, ItineraryItem item) {
+  Widget _buildReviewEvidenceSection(
+    BuildContext context,
+    ItineraryItem item,
+  ) {
     final review = item.reviewSummary;
     final theme = Theme.of(context);
     if (review == null) {
@@ -1342,9 +1254,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
       margin: const EdgeInsets.only(left: 56, bottom: 4),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(
-          alpha: 0.45,
-        ),
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
@@ -1394,7 +1304,15 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
             ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
-            onPressed: () => _openReviewVideoFeed(context, item),
+            onPressed: widget.onOpenPlaceVideo == null
+                ? null
+                : () => widget.onOpenPlaceVideo!(
+                      PlaceTarget(
+                        placeId: item.placeId,
+                        placeName: item.name,
+                        place: PlaceSummary.fromItineraryItem(item),
+                      ),
+                    ),
             icon: const Icon(Icons.play_circle_outline, size: 18),
             label: const Text('Xem Video Review'),
           ),
@@ -1478,9 +1396,8 @@ class _DestinationPlacesSheetState extends State<_DestinationPlacesSheet> {
       );
       if (!mounted) return;
       final existingIds = _places.map((p) => p.placeId).toSet();
-      final fresh = page.items
-          .where((p) => !existingIds.contains(p.placeId))
-          .toList();
+      final fresh =
+          page.items.where((p) => !existingIds.contains(p.placeId)).toList();
       setState(() {
         _places.addAll(fresh);
         _totalCount = page.totalCount;
@@ -1543,9 +1460,8 @@ class _DestinationPlacesSheetState extends State<_DestinationPlacesSheet> {
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: theme.colorScheme.tertiaryContainer.withValues(
-                        alpha: 0.6,
-                      ),
+                      color: theme.colorScheme.tertiaryContainer
+                          .withValues(alpha: 0.6),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
@@ -1561,70 +1477,75 @@ class _DestinationPlacesSheetState extends State<_DestinationPlacesSheet> {
                   child: _isLoading
                       ? const Center(child: CircularProgressIndicator())
                       : _errorMessage != null && _places.isEmpty
-                      ? Center(child: Text(_errorMessage!))
-                      : _places.isEmpty
-                      ? const Center(
-                          child: Text('Chưa có Place nào được lập chỉ mục.'),
-                        )
-                      : ListView.builder(
-                          controller: scrollController,
-                          itemCount: _places.length + (_hasMore ? 1 : 0),
-                          itemBuilder: (context, index) {
-                            if (index == _places.length) {
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 8,
-                                ),
-                                child: OutlinedButton(
-                                  onPressed: _isLoadingMore ? null : _loadMore,
-                                  child: Text(
-                                    _isLoadingMore ? 'Đang tải...' : 'Tải thêm',
-                                  ),
-                                ),
-                              );
-                            }
-                            final place = _places[index];
-                            final isVerified =
-                                place.verificationStatus ==
-                                ReviewVerificationStatus.verified;
-                            return Card(
-                              margin: const EdgeInsets.only(bottom: 8),
-                              child: ListTile(
-                                title: Text(place.name),
-                                subtitle: Text(
-                                  '${place.placeType.wireValue} • Tier: ${place.budgetTier.wireValue}\n'
-                                  'Khoảng giá: ${formatPriceRange(place.priceMin, place.priceMax, 'VND')} • ${place.avgDurationMins} phút\n'
-                                  'Review: ${place.verifiedReviewCount} đã kiểm chứng / ${place.unverifiedReviewCount} chưa kiểm chứng • '
-                                  '(${place.lat.toStringAsFixed(4)}, ${place.lng.toStringAsFixed(4)})',
-                                ),
-                                trailing: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Text(
-                                      formatCurrency(place.estCost, 'VND'),
-                                      style: theme.textTheme.labelMedium,
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      isVerified
-                                          ? 'Đã kiểm chứng'
-                                          : 'Chưa kiểm chứng',
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            color: isVerified
-                                                ? theme.colorScheme.primary
-                                                : theme
-                                                      .colorScheme
-                                                      .onSurfaceVariant,
+                          ? Center(child: Text(_errorMessage!))
+                          : _places.isEmpty
+                              ? const Center(
+                                  child: Text('Chưa có Place nào được lập chỉ mục.'),
+                                )
+                              : ListView.builder(
+                                  controller: scrollController,
+                                  itemCount: _places.length + (_hasMore ? 1 : 0),
+                                  itemBuilder: (context, index) {
+                                    if (index == _places.length) {
+                                      return Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 8,
+                                        ),
+                                        child: OutlinedButton(
+                                          onPressed:
+                                              _isLoadingMore ? null : _loadMore,
+                                          child: Text(
+                                            _isLoadingMore
+                                                ? 'Đang tải...'
+                                                : 'Tải thêm',
                                           ),
-                                    ),
-                                  ],
+                                        ),
+                                      );
+                                    }
+                                    final place = _places[index];
+                                    final isVerified = place.verificationStatus ==
+                                        ReviewVerificationStatus.verified;
+                                    return Card(
+                                      margin: const EdgeInsets.only(bottom: 8),
+                                      child: ListTile(
+                                        title: Text(place.name),
+                                        subtitle: Text(
+                                          '${place.placeType.wireValue} • Tier: ${place.budgetTier.wireValue}\n'
+                                          'Khoảng giá: ${formatPriceRange(place.priceMin, place.priceMax, 'VND')} • ${place.avgDurationMins} phút\n'
+                                          'Review: ${place.verifiedReviewCount} đã kiểm chứng / ${place.unverifiedReviewCount} chưa kiểm chứng • '
+                                          '(${place.lat.toStringAsFixed(4)}, ${place.lng.toStringAsFixed(4)})',
+                                        ),
+                                        trailing: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.end,
+                                          children: [
+                                            Text(
+                                              formatCurrency(
+                                                place.estCost,
+                                                'VND',
+                                              ),
+                                              style: theme.textTheme.labelMedium,
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              isVerified
+                                                  ? 'Đã kiểm chứng'
+                                                  : 'Chưa kiểm chứng',
+                                              style: theme.textTheme.labelSmall
+                                                  ?.copyWith(
+                                                color: isVerified
+                                                    ? theme.colorScheme.primary
+                                                    : theme.colorScheme
+                                                        .onSurfaceVariant,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  },
                                 ),
-                              ),
-                            );
-                          },
-                        ),
                 ),
               ],
             ),

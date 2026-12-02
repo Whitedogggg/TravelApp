@@ -15,6 +15,7 @@ import 'package:travelapp/services/itinerary_api_client.dart';
 import 'package:travelapp/services/itinerary_snapshot_store.dart';
 import 'package:travelapp/services/review_video_controller.dart';
 import 'package:travelapp/widgets/liquid_glass.dart';
+import 'package:travelapp/widgets/liquid_glass_bottom_bar.dart';
 import 'package:travelapp/widgets/place_summary_widgets.dart';
 import 'package:travelapp/widgets/review_video_feed.dart';
 
@@ -665,7 +666,7 @@ void main() {
   });
 
   testWidgets(
-      'Itinerary text renders without fetching Review videos, and tapping Xem Video Review opens ReviewVideoFeed on demand and disposes on back',
+      'Itinerary text renders without fetching Review videos, and tapping Xem Video Review switches to the Video tab filtered to that Place with the reset chip',
       (WidgetTester tester) async {
     const itinerary = Itinerary(
       destinationId: 'da-lat',
@@ -779,8 +780,26 @@ void main() {
     await tester.tap(find.text('Xem Video Review'));
     await tester.pumpAndSettle();
 
+    // Switches the shell to the Video tab (no pushed route; menu bar stays visible).
+    expect(
+      tester
+          .widget<LiquidGlassBottomBar>(find.byType(LiquidGlassBottomBar))
+          .selectedTab,
+      TravelTab.video,
+    );
+    expect(find.byType(LiquidGlassBottomBar).hitTestable(), findsOneWidget);
+    expect(find.byType(BackButton), findsNothing);
+
+    // Single-Place mode with the reset chip back to the whole Destination.
     expect(fakeReviewsApi.requests, [(0, 5)]);
-    expect(find.byType(ReviewVideoFeed), findsOneWidget);
+    expect(
+      find.text('Video Review • Bánh Mì Xíu Mại Bé Linh'),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('video-reset-destination-chip')).hitTestable(),
+      findsOneWidget,
+    );
     expect(
       find.textContaining('Video Review cần kết nối mạng — không đảm bảo xem offline'),
       findsOneWidget,
@@ -788,11 +807,12 @@ void main() {
     expect(factory.createdControllers, hasLength(1));
     expect(factory.createdControllers.single.isDisposed, false);
 
-    Navigator.of(tester.element(find.byType(ReviewVideoFeed))).pop();
+    // Leaving the Video tab disposes the active player.
+    await tester.tap(find.byKey(const ValueKey('shell-tab-Trang chủ')));
     await tester.pumpAndSettle();
 
-    expect(find.byType(ReviewVideoFeed), findsNothing);
     expect(factory.createdControllers.single.isDisposed, true);
+    expect(find.text('Bánh Mì Xíu Mại Bé Linh'), findsOneWidget);
   });
 
   test('VideoPlayerSurfaceController fails safely to networkError without crashing and disposes cleanly', () async {

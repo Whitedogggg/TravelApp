@@ -104,6 +104,7 @@ void main() {
                 'place_count': 11,
                 'verified_review_count': 0,
                 'unverified_review_count': 6,
+                'max_days': 2,
               },
             ],
           }),
@@ -126,6 +127,9 @@ void main() {
     expect(page.items[1].placeCount, 11);
     expect(page.items[1].verifiedReviewCount, 0);
     expect(page.items[1].unverifiedReviewCount, 6);
+    expect(page.items[1].maxDays, 2);
+    // Older servers without max_days fall back to the request bound.
+    expect(page.items[0].maxDays, 14);
 
     final withNote = Itinerary.fromJson({
       'destination_id': 'ha-noi',
@@ -539,5 +543,94 @@ void main() {
     expect(find.text('Hồ Xuân Hương'), findsOneWidget);
     expect(find.text('Chưa kiểm chứng'), findsOneWidget);
     expect(find.text('Tải thêm'), findsNothing);
+  });
+
+  testWidgets(
+      'Day selector is capped at the selected Destination max and explains why',
+      (WidgetTester tester) async {
+    final itineraryClient = _FakeItineraryClient(
+      response: const Itinerary(
+        destinationId: 'ha-noi',
+        destinationName: 'Hà Nội',
+        daysCount: 2,
+        budgetMode: BudgetMode.saving,
+        preferences: ['good_food'],
+        currency: 'VND',
+        totalEstCost: 0,
+        costBreakdown:
+            CostBreakdown(food: 0, tickets: 0, movement: 0, lodging: 0),
+        estCostIsEstimate: true,
+        costLabel: 'Chi phí ước tính tham khảo.',
+        days: [],
+      ),
+    );
+    final destinationsClient = _FakeDestinationsClient(
+      page: const DestinationsPage(
+        offset: 0,
+        limit: 20,
+        totalCount: 2,
+        hasMore: false,
+        items: [
+          DestinationSummary(
+            destinationId: 'da-lat',
+            name: 'Đà Lạt',
+            province: 'Lâm Đồng',
+            placeCount: 22,
+            verifiedReviewCount: 0,
+            unverifiedReviewCount: 23,
+            maxDays: 4,
+          ),
+          DestinationSummary(
+            destinationId: 'ha-noi',
+            name: 'Hà Nội',
+            province: 'Hà Nội',
+            placeCount: 11,
+            verifiedReviewCount: 0,
+            unverifiedReviewCount: 6,
+            maxDays: 2,
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(
+      TravelApp(
+        apiClient: itineraryClient,
+        destinationsApiClient: destinationsClient,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Đà Lạt allows 4 days: pick the maximum.
+    await tester.tap(find.byType(DropdownButton<int>).first);
+    await tester.pumpAndSettle();
+    expect(find.text('5 ngày'), findsNothing);
+    await tester.tap(find.text('4 ngày').last);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Điểm đến này đủ địa điểm cho tối đa 4 ngày không lặp lại.'),
+      findsOneWidget,
+    );
+
+    // Switching to Hà Nội (max 2) caps the selection and the request.
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Hà Nội (11 địa điểm').last);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Điểm đến này đủ địa điểm cho tối đa 2 ngày không lặp lại.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byType(DropdownButton<int>).first);
+    await tester.pumpAndSettle();
+    expect(find.text('3 ngày'), findsNothing);
+    await tester.tap(find.text('2 ngày').last);
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Tạo lịch trình'));
+    await tester.tap(find.text('Tạo lịch trình'));
+    await tester.pumpAndSettle();
+    expect(itineraryClient.lastRequest?.destinationId, 'ha-noi');
+    expect(itineraryClient.lastRequest?.days, 2);
   });
 }

@@ -16,6 +16,23 @@ pub enum BudgetMode {
     Comfort,
 }
 
+impl BudgetMode {
+    /// ADR-0004 (amended): lodging is hard-filtered by BudgetMode; other PlaceTypes only score.
+    pub fn allows_lodging_tier(self, tier: BudgetTier) -> bool {
+        !matches!(
+            (self, tier),
+            (Self::Saving, BudgetTier::Comfort) | (Self::Comfort, BudgetTier::Saving)
+        )
+    }
+
+    pub fn as_wire(self) -> &'static str {
+        match self {
+            Self::Saving => "saving",
+            Self::Comfort => "comfort",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BudgetTier {

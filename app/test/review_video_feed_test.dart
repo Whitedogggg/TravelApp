@@ -929,7 +929,7 @@ void main() {
 
     final controller = factory.createdControllers.single;
     expect(controller.isPlaying, isTrue);
-    expect(controller.isMuted, isFalse);
+    expect(controller.isMuted, isTrue, reason: 'every Review starts muted');
 
     // Thin bottom progress bar is rendered for stream playback.
     final progressFinder = find.byKey(const Key('video-playback-progress'));
@@ -948,14 +948,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.isPlaying, isTrue);
 
-    // Tap mute toggle mutes and unmutes.
-    await tester.tap(find.byKey(const Key('video-mute-toggle')));
-    await tester.pumpAndSettle();
-    expect(controller.isMuted, isTrue);
-
+    // Tap mute toggle unmutes and mutes.
     await tester.tap(find.byKey(const Key('video-mute-toggle')));
     await tester.pumpAndSettle();
     expect(controller.isMuted, isFalse);
+
+    await tester.tap(find.byKey(const Key('video-mute-toggle')));
+    await tester.pumpAndSettle();
+    expect(controller.isMuted, isTrue);
   });
 
   testWidgets(

@@ -279,20 +279,30 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
     if (!widget.isActive || index < 0 || index >= _items.length) return;
     _disposeActiveController();
 
-    final streamUrl = _items[index].videoStreamUrl?.trim();
-    if (streamUrl == null || streamUrl.isEmpty) {
+    final playbackUrl = _playbackUrl(_items[index]);
+    if (playbackUrl == null) {
       setState(() {
         _activeIndex = index;
       });
       return;
     }
 
-    final controller = _controllerFactory.create(streamUrl);
+    final controller = _controllerFactory.create(playbackUrl);
     setState(() {
       _activeIndex = index;
       _activeController = controller;
     });
+    // Every Review starts muted so the feed never blasts sound unexpectedly.
+    controller.setMuted(true);
     controller.initialize();
+  }
+
+  /// TikTok Reviews play through the official Embed Player; others use their stream.
+  String? _playbackUrl(ReviewFeedItem item) {
+    final embedUrl =
+        item.embedId == null ? null : tiktokEmbedPlayerUrl(item.embedId!);
+    final streamUrl = item.videoStreamUrl?.trim();
+    return embedUrl ?? (streamUrl == null || streamUrl.isEmpty ? null : streamUrl);
   }
 
   void _onPageChanged(int index) {
@@ -637,10 +647,19 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
   }
 
   Widget _buildPage(BuildContext context, int index, ReviewFeedItem item) {
-    final hasDirectStream =
-        item.videoStreamUrl != null && item.videoStreamUrl!.trim().isNotEmpty;
+    final isPlayable = _playbackUrl(item) != null;
     final isActive = index == _activeIndex && _activeController != null;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final thumbnail = item.thumbnailUrl == null
+        ? null
+        : Image.network(
+            item.thumbnailUrl!,
+            key: Key('video-thumbnail-$index'),
+            fit: BoxFit.cover,
+            color: Colors.black.withValues(alpha: 0.35),
+            colorBlendMode: BlendMode.darken,
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          );
 
     return Stack(
       fit: StackFit.expand,
@@ -650,9 +669,9 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
             key: Key('video-card-gesture-surface-$index'),
             behavior: HitTestBehavior.opaque,
             onDoubleTap: () => _handleDoubleTapCard(index, item),
-            onTap: hasDirectStream && isActive ? _toggleActivePlayback : null,
+            onTap: isPlayable && isActive ? _toggleActivePlayback : null,
             child: DecoratedBox(
-              decoration: !hasDirectStream
+              decoration: !isPlayable
                   ? const BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topLeft,
@@ -665,35 +684,34 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
                       ),
                     )
                   : const BoxDecoration(color: Color(0xFF050D1A)),
-              child: !hasDirectStream
-                  ? (item.thumbnailUrl == null
-                      ? null
-                      : Image.network(
-                          item.thumbnailUrl!,
-                          key: Key('video-thumbnail-$index'),
-                          fit: BoxFit.cover,
-                          color: Colors.black.withValues(alpha: 0.35),
-                          colorBlendMode: BlendMode.darken,
-                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                        ))
-                  : isActive
-                      ? _buildActiveVideoArea(
+              child: isPlayable && isActive
+                  // Thumbnail stays underneath as the poster while the player loads.
+                  ? Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ?thumbnail,
+                        _buildActiveVideoArea(
                           context,
                           _activeController!,
                           item,
                           bottomInset,
-                        )
-                      : const Center(
-                          child: Icon(
-                            Icons.play_circle_outline,
-                            size: 56,
-                            color: Colors.white54,
-                          ),
                         ),
+                      ],
+                    )
+                  : thumbnail ??
+                      (isPlayable
+                          ? const Center(
+                              child: Icon(
+                                Icons.play_circle_outline,
+                                size: 56,
+                                color: Colors.white54,
+                              ),
+                            )
+                          : null),
             ),
           ),
         ),
-        if (!hasDirectStream)
+        if (!isPlayable)
           Positioned(
             top: 112,
             left: 24,
@@ -729,13 +747,13 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
         Positioned(
           left: 14,
           right: 84,
-          bottom: (hasDirectStream ? 14 : 18) + bottomInset,
+          bottom: (isPlayable ? 14 : 18) + bottomInset,
           child: _buildBottomInfoOverlay(context, index, item),
         ),
         Positioned(
           right: 12,
-          bottom: (hasDirectStream ? 18 : 22) + bottomInset,
-          child: _buildActionRail(context, index, item, hasDirectStream, isActive),
+          bottom: (isPlayable ? 18 : 22) + bottomInset,
+          child: _buildActionRail(context, index, item, isPlayable, isActive),
         ),
       ],
     );
@@ -898,7 +916,7 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
     BuildContext context,
     int index,
     ReviewFeedItem item,
-    bool hasDirectStream,
+    bool isPlayable,
     bool isActive,
   ) {
     final controller = isActive ? _activeController : null;
@@ -910,7 +928,7 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (hasDirectStream && controller != null)
+          if (isPlayable && controller != null)
             AnimatedBuilder(
               animation: controller,
               builder: (context, _) {
@@ -1112,6 +1130,16 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
               ],
             );
           case ReviewVideoPlaybackState.networkError:
+            if (item.embedId != null) {
+              // Offline or player error: fall back to the Rich Story Card (ADR-0006).
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(24, 112, 88, 0),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: _buildRichStoryCard(context, item),
+                ),
+              );
+            }
             return Center(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(20, 84, 84, 180 + bottomInset),

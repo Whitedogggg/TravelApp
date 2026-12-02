@@ -23,6 +23,7 @@ class ReviewFeedItem {
     this.thumbnailUrl,
     this.caption,
     this.curatorNote,
+    this.embedId,
   });
 
   final String reviewId;
@@ -53,6 +54,9 @@ class ReviewFeedItem {
 
   /// Shown as "Ghi chú của TravelApp", always next to the original link (ADR-0006).
   final String? curatorNote;
+
+  /// TikTok video id played through the official Embed Player (ADR-0006).
+  final String? embedId;
 
   /// Resolves a grounded [PlaceSummary] from this feed item's metadata or
   /// [fallbackPlace]. Returns `null` if identity or DB coordinates are absent.
@@ -125,6 +129,7 @@ class ReviewFeedItem {
       thumbnailUrl: json['thumbnail_url'] as String?,
       caption: json['caption'] as String?,
       curatorNote: json['curator_note'] as String?,
+      embedId: json['embed_id'] as String?,
     );
   }
 }

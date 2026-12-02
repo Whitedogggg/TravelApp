@@ -121,6 +121,50 @@ impl TimeSlot {
             Self::Night => "night",
         }
     }
+
+    /// Earliest start (minutes since midnight): meals wait for their window, lodging for the night.
+    fn earliest_start_mins(self) -> i32 {
+        match self {
+            Self::Morning => DAY_START_MINS,
+            Self::Lunch => 11 * 60 + 30,
+            Self::Afternoon => 12 * 60,
+            Self::Evening => 17 * 60 + 30,
+            Self::Night => 20 * 60,
+        }
+    }
+}
+
+const DAY_START_MINS: i32 = 8 * 60;
+/// Morning stops end in time to reach lunch before 13:00; afternoon stops before dinner by 20:00.
+const MORNING_END_MINS: i32 = 12 * 60 + 30;
+const AFTERNOON_END_MINS: i32 = 19 * 60 + 30;
+
+/// Travel time from the previous stop, by the same movement mode used for cost.
+fn travel_mins(prev: Option<&PlaceRecord>, next: &PlaceRecord, budget_mode: BudgetMode) -> i32 {
+    let Some(prev_place) = prev else { return 0 };
+    let dist_km = haversine_km(prev_place.lat, prev_place.lng, next.lat, next.lng);
+    let km_per_hour = match estimate_movement(prev, next, budget_mode).1 {
+        MovementMode::None => return 0,
+        MovementMode::Walking => 5.0,
+        MovementMode::Motorbike => 25.0,
+        MovementMode::PrivateCar => 30.0,
+    };
+    (dist_km / km_per_hour * 60.0).ceil() as i32
+}
+
+/// Start of `next` when leaving `prev` at `clock`: arrival, or later if its `TimeSlot` window opens later.
+fn stop_start_mins(
+    clock: i32,
+    prev: Option<&PlaceRecord>,
+    next: &PlaceRecord,
+    time_slot: TimeSlot,
+    budget_mode: BudgetMode,
+) -> i32 {
+    (clock + travel_mins(prev, next, budget_mode)).max(time_slot.earliest_start_mins())
+}
+
+fn format_clock(mins: i32) -> String {
+    format!("{:02}:{:02}", (mins / 60) % 24, mins % 60)
 }
 
 pub fn resolve_price_range(raw_min: i64, raw_max: i64, est_cost: i64) -> (i64, i64) {
@@ -268,6 +312,8 @@ pub struct ItineraryDay {
 pub struct ItineraryItem {
     pub order: u16,
     pub time_slot: TimeSlot,
+    /// Local "HH:MM" start, derived from day start, durations and travel time.
+    pub start_time: String,
     pub place_id: String,
     pub name: String,
     pub place_type: PlaceType,
@@ -343,6 +389,9 @@ struct DaySelectionContext<'a> {
     day_cluster_id: Option<i32>,
     trip_used: HashSet<String>,
     day_used: HashSet<String>,
+    clock_mins: i32,
+    /// Extra (filler) stops still allowed today, so one day never eats every fresh Place.
+    extra_stops_left: usize,
 }
 
 impl<'a> DaySelectionContext<'a> {
@@ -354,13 +403,17 @@ impl<'a> DaySelectionContext<'a> {
             day_cluster_id: None,
             trip_used: HashSet::new(),
             day_used: HashSet::new(),
+            clock_mins: DAY_START_MINS,
+            extra_stops_left: 0,
         }
     }
 
-    fn reset_day(&mut self, anchor: Option<&'a PlaceRecord>) {
+    fn reset_day(&mut self, anchor: Option<&'a PlaceRecord>, extra_stops: usize) {
         self.day_used.clear();
         self.prev_stop = anchor;
         self.day_cluster_id = None;
+        self.clock_mins = DAY_START_MINS;
+        self.extra_stops_left = extra_stops;
     }
 
     fn scoring_context(&self) -> ScoringContext<'a> {
@@ -372,30 +425,84 @@ impl<'a> DaySelectionContext<'a> {
         }
     }
 
+    /// Adds the best next stop when it ends by `end_by_mins` (if given); returns whether one was added.
     fn push_slot(
         &mut self,
         slots: &mut Vec<SelectedSlot>,
         time_slot: TimeSlot,
         primary: &[&'a PlaceRecord],
         fallback: Option<&[&'a PlaceRecord]>,
-    ) {
-        let picked = self
-            .pick_next(primary)
-            .or_else(|| fallback.and_then(|candidates| self.pick_next(candidates)));
+        end_by_mins: Option<i32>,
+    ) -> bool {
+        self.pick_next(primary)
+            .or_else(|| fallback.and_then(|candidates| self.pick_next(candidates)))
+            .is_some_and(|place| self.try_add(slots, time_slot, place, end_by_mins))
+    }
 
-        if let Some(place) = picked {
-            slots.push(SelectedSlot {
-                time_slot,
-                place_id: place.place_id.clone(),
+    /// Adds extra stops until the time budget runs out. Extras are optional, so they take only
+    /// fresh Places whose `BudgetTier` is not the opposite end of the `BudgetMode`.
+    fn fill_slot(
+        &mut self,
+        slots: &mut Vec<SelectedSlot>,
+        time_slot: TimeSlot,
+        candidates: &[&'a PlaceRecord],
+        end_by_mins: i32,
+    ) {
+        let opposite_tier = match self.budget_mode {
+            BudgetMode::Saving => BudgetTier::Comfort,
+            BudgetMode::Comfort => BudgetTier::Saving,
+        };
+        while self.extra_stops_left > 0 {
+            let ctx = self.scoring_context();
+            let fresh = rank_candidates(candidates, ctx).into_iter().find(|p| {
+                !self.trip_used.contains(&p.place_id)
+                    && !self.day_used.contains(&p.place_id)
+                    && p.budget_tier != opposite_tier
+                    && score_place(p, ctx) >= 0
             });
-            self.prev_stop = Some(place);
-            if self.day_cluster_id.is_none() {
-                self.day_cluster_id = place.cluster_id;
+            match fresh {
+                Some(place) if self.try_add(slots, time_slot, place, Some(end_by_mins)) => {
+                    self.extra_stops_left -= 1;
+                }
+                _ => return,
             }
         }
     }
 
-    fn pick_next(&mut self, candidates: &[&'a PlaceRecord]) -> Option<&'a PlaceRecord> {
+    fn try_add(
+        &mut self,
+        slots: &mut Vec<SelectedSlot>,
+        time_slot: TimeSlot,
+        place: &'a PlaceRecord,
+        end_by_mins: Option<i32>,
+    ) -> bool {
+        let start = stop_start_mins(
+            self.clock_mins,
+            self.prev_stop,
+            place,
+            time_slot,
+            self.budget_mode,
+        );
+        let end = start + place.avg_duration_mins;
+        if end_by_mins.is_some_and(|end_by| end > end_by) {
+            return false;
+        }
+
+        self.trip_used.insert(place.place_id.clone());
+        self.day_used.insert(place.place_id.clone());
+        slots.push(SelectedSlot {
+            time_slot,
+            place_id: place.place_id.clone(),
+        });
+        self.clock_mins = end;
+        self.prev_stop = Some(place);
+        if self.day_cluster_id.is_none() {
+            self.day_cluster_id = place.cluster_id;
+        }
+        true
+    }
+
+    fn pick_next(&self, candidates: &[&'a PlaceRecord]) -> Option<&'a PlaceRecord> {
         let ctx = self.scoring_context();
         let ranked = rank_candidates(candidates, ctx);
         let fits_mode = |place: &&PlaceRecord| score_place(place, ctx) >= 0;
@@ -424,9 +531,6 @@ impl<'a> DaySelectionContext<'a> {
                     .copied()
                     .find(|p| !self.day_used.contains(&p.place_id))
             })?;
-
-        self.trip_used.insert(chosen.place_id.clone());
-        self.day_used.insert(chosen.place_id.clone());
         Some(chosen)
     }
 }
@@ -967,9 +1071,18 @@ pub fn hydrate_selected_itinerary(
         let mut day_breakdown = CostBreakdown::default();
         let mut prev_record = day_lodging_anchor;
         let mut prev_item_record: Option<&PlaceRecord> = None;
+        let mut clock_mins = DAY_START_MINS;
 
         for (idx, slot) in day_slots.into_iter().enumerate() {
             let record = place_index.get(slot.place_id.as_str()).copied()?;
+            let start_mins = stop_start_mins(
+                clock_mins,
+                prev_record,
+                record,
+                slot.time_slot,
+                request.budget_mode,
+            );
+            clock_mins = start_mins + record.avg_duration_mins;
             let (movement_est_cost, movement_mode) =
                 estimate_movement(prev_record, record, request.budget_mode);
             let distance_from_prev_km = prev_item_record.map(|prev| {
@@ -985,6 +1098,7 @@ pub fn hydrate_selected_itinerary(
             items.push(ItineraryItem {
                 order: (idx + 1) as u16,
                 time_slot: slot.time_slot,
+                start_time: format_clock(start_mins),
                 place_id: record.place_id.clone(),
                 name: record.name.clone(),
                 place_type: record.place_type,
@@ -1106,18 +1220,28 @@ pub fn build_grounded_itinerary(
     let mut selected_days = Vec::with_capacity(request.days as usize);
 
     for day_number in 1..=request.days {
-        ctx.reset_day(chosen_lodging);
+        // Fair share of fresh sightseeing per remaining day; the first morning stop is not extra.
+        let fresh_sightseeing = sightseeing
+            .iter()
+            .filter(|p| !ctx.trip_used.contains(&p.place_id))
+            .count();
+        let days_left = usize::from(request.days - day_number + 1);
+        ctx.reset_day(
+            chosen_lodging,
+            fresh_sightseeing.div_ceil(days_left).saturating_sub(1),
+        );
         let mut planned_slots: Vec<SelectedSlot> = Vec::new();
 
-        ctx.push_slot(&mut planned_slots, TimeSlot::Morning, &sightseeing, None);
-        ctx.push_slot(&mut planned_slots, TimeSlot::Lunch, &eating, None);
-        ctx.push_slot(
-            &mut planned_slots,
-            TimeSlot::Afternoon,
-            &cafes,
-            Some(&sightseeing),
-        );
-        ctx.push_slot(&mut planned_slots, TimeSlot::Evening, &eating, None);
+        // Sightseeing count adapts to durations: fill each half-day until the next meal window.
+        let (morning, afternoon) = (TimeSlot::Morning, TimeSlot::Afternoon);
+        let slots = &mut planned_slots;
+        ctx.push_slot(slots, morning, &sightseeing, None, Some(MORNING_END_MINS));
+        ctx.fill_slot(slots, morning, &sightseeing, MORNING_END_MINS);
+        ctx.push_slot(slots, TimeSlot::Lunch, &eating, None, None);
+        let afternoon_end = Some(AFTERNOON_END_MINS);
+        ctx.push_slot(slots, afternoon, &cafes, Some(&sightseeing), afternoon_end);
+        ctx.fill_slot(slots, afternoon, &sightseeing, AFTERNOON_END_MINS);
+        ctx.push_slot(slots, TimeSlot::Evening, &eating, None, None);
         if let Some(lodging_place) = chosen_lodging.filter(|_| day_number < request.days) {
             planned_slots.push(SelectedSlot {
                 time_slot: TimeSlot::Night,

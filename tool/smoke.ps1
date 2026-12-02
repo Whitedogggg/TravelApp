@@ -15,17 +15,9 @@ if ($crlfMigrations) {
     throw "SQL migrations must use LF line endings (found CRLF in: $names)"
 }
 
-$scanFiles = Get-ChildItem -Path @(
-    (Join-Path $root 'backend\src'),
-    (Join-Path $root 'backend\tests'),
-    (Join-Path $root 'app\lib'),
-    (Join-Path $root 'app\test')
-) -Recurse -File | Select-Object -ExpandProperty FullName
-$glossaryHits = Select-String -Path $scanFiles -Pattern '\b(venue|poi|spot|trip plan|price_mode|price level|buyer|customer|account|location|region|city-only|feedback|comment|embedding|social post|scrape|schedule)\b|địa điểm|điểm đến'
-if ($glossaryHits) {
-    $details = ($glossaryHits | ForEach-Object { "$($_.Filename):$($_.LineNumber): $($_.Line.Trim())" }) -join "`n"
-    throw "GLOSSARY.md _Avoid_ term detected:`n$details"
-}
+& (Join-Path $root 'tool\glossary-scan.tests.ps1')
+& (Join-Path $root 'tool\glossary-scan.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'GLOSSARY.md _Avoid_ scan failed' }
 
 & (Join-Path $root 'tool\start-postgis.ps1')
 

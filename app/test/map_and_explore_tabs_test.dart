@@ -402,7 +402,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Bản đồ • Đà Lạt'), findsOneWidget);
-    expect(find.text('Bộ lọc Place DB:'), findsOneWidget);
+    expect(find.text('Bộ lọc địa điểm:'), findsOneWidget);
     // Grounded DB Place markers appear immediately for the active Destination.
     expect(find.byKey(const Key('destination-place-marker-dl-ho-xuan-huong')),
         findsOneWidget);
@@ -416,7 +416,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Bánh Mì Xíu Mại Bé Linh'), findsWidgets);
     expect(find.textContaining('35 phút'), findsOneWidget);
-    expect(find.textContaining('11.9389, 108.4352'), findsOneWidget);
+    expect(find.textContaining('11.9389, 108.4352'), findsNothing);
     expect(find.text('Chưa kiểm chứng'), findsWidgets);
 
     // Select PostGIS radius + PlaceType + BudgetTier filters and tap quick generate CTA.
@@ -442,7 +442,7 @@ void main() {
     expect(find.byType(ItineraryRouteMap), findsOneWidget);
     expect(find.byKey(const Key('map-marker-d1-o1')), findsOneWidget);
     expect(find.byKey(const Key('map-marker-d1-o2')), findsOneWidget);
-    expect(find.text('Bộ lọc Place DB & Tạo lại lộ trình:'), findsOneWidget);
+    expect(find.text('Bộ lọc địa điểm & tạo lại lịch trình:'), findsOneWidget);
   });
 
   testWidgets(
@@ -471,7 +471,7 @@ void main() {
     await tester.tap(find.text('Khám phá'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Khám phá Destination'), findsOneWidget);
+    expect(find.text('Khám phá điểm đến'), findsOneWidget);
     expect(find.text('Đà Lạt'), findsWidgets);
 
     // Load more Destinations using hasMore pagination.
@@ -564,14 +564,14 @@ void main() {
     await tester.pumpAndSettle();
 
     // 1. Mutate Trang chủ state: choose BudgetMode comfort + Cảnh đẹp and generate Itinerary.
-    await tester.tap(find.text('Thoải mái (comfort)'));
+    await tester.tap(find.text('Thoải mái'));
     await tester.ensureVisible(find.text('Cảnh đẹp'));
     await tester.tap(find.text('Cảnh đẹp'));
-    await tester.ensureVisible(find.text('Tạo Itinerary'));
-    await tester.tap(find.text('Tạo Itinerary'));
+    await tester.ensureVisible(find.text('Tạo lịch trình'));
+    await tester.tap(find.text('Tạo lịch trình'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('BudgetMode: comfort'), findsOneWidget);
+    expect(find.textContaining('Ngân sách: Thoải mái'), findsOneWidget);
     expect(find.text('Hồ Xuân Hương'), findsOneWidget);
 
     // 2. Open Khám phá, paginate Places, and jump to Bản đồ for a Place NOT in active Itinerary.
@@ -644,7 +644,7 @@ void main() {
     await tester.tap(find.text('Trang chủ'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('BudgetMode: comfort'), findsOneWidget);
+    expect(find.textContaining('Ngân sách: Thoải mái'), findsOneWidget);
     expect(find.text('Hồ Xuân Hương'), findsOneWidget);
     final niceViewsChip = tester.widget<FilterChip>(
       find.widgetWithText(FilterChip, 'Cảnh đẹp'),
@@ -684,7 +684,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Cần kết nối mạng để tải toạ độ Place'),
+      find.text('Cần kết nối mạng để tải địa điểm'),
       findsOneWidget,
     );
     expect(find.text('Thử lại'), findsOneWidget);

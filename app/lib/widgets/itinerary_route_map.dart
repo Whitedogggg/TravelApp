@@ -133,7 +133,7 @@ class _ItineraryRouteMapState extends State<ItineraryRouteMap> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Bản đồ thứ tự Place', style: theme.textTheme.titleMedium),
+          Text('Thứ tự các địa điểm', style: theme.textTheme.titleMedium),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
@@ -152,7 +152,7 @@ class _ItineraryRouteMapState extends State<ItineraryRouteMap> {
               for (final day in days)
                 ChoiceChip(
                   label: Text(
-                    'Ngày ${day.dayNumber} (${day.items.length} Place)',
+                    'Ngày ${day.dayNumber} (${day.items.length} địa điểm)',
                   ),
                   selected: _selectedDayNumber == day.dayNumber,
                   onSelected: (_) {
@@ -192,10 +192,10 @@ class _ItineraryRouteMapState extends State<ItineraryRouteMap> {
           ),
           const SizedBox(height: 10),
           if (stops.isEmpty)
-            const Text('Không có Place nào trong bộ lọc đã chọn.')
+            const Text('Không có địa điểm nào trong bộ lọc đã chọn.')
           else if (selectedStop == null)
             Text(
-              'Chạm vào số thứ tự trên bản đồ để xem chi tiết Place.',
+              'Chạm vào số thứ tự trên bản đồ để xem chi tiết địa điểm.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -255,13 +255,11 @@ class _ItineraryRouteMapState extends State<ItineraryRouteMap> {
     final theme = Theme.of(context);
     final item = stop.item;
     final details = [
-      'Ngày ${stop.dayNumber} • #${item.order} (${item.timeSlot.wireValue})',
-      'Loại: ${item.placeType.wireValue} • Mức giá Place: ${item.budgetTier.wireValue}',
+      'Ngày ${stop.dayNumber} • #${item.order} (${item.timeSlot.displayLabel})',
+      'Loại: ${item.placeType.displayLabel} • ${item.budgetTier.priceLabel}',
       'Thời lượng ước tính: ${item.avgDurationMins} phút',
-      'Toạ độ DB: ${item.lat.toStringAsFixed(4)}, ${item.lng.toStringAsFixed(4)}',
       if (item.distanceFromPrevKm != null)
-        'Cách Place trước: ${item.distanceFromPrevKm!.toStringAsFixed(2)} km',
-      if (item.clusterId != null) 'Cụm ${item.clusterId}',
+        'Cách điểm trước: ${item.distanceFromPrevKm!.toStringAsFixed(2)} km',
       'Chi phí ước tính: ${formatCurrency(item.estCost, widget.itinerary.currency)}',
     ];
 

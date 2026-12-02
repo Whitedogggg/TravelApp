@@ -10,24 +10,30 @@ T _parseWireEnum<T>(
   );
 }
 
+/// UI labels per `GLOSSARY.md` ("Người dùng thấy là"); wire values never reach the screen.
 enum BudgetMode {
-  saving('saving'),
-  comfort('comfort');
+  saving('saving', 'Tiết kiệm'),
+  comfort('comfort', 'Thoải mái');
 
-  const BudgetMode(this.wireValue);
+  const BudgetMode(this.wireValue, this.displayLabel);
   final String wireValue;
+  final String displayLabel;
 
   static BudgetMode fromWire(String raw) =>
       _parseWireEnum(BudgetMode.values, (m) => m.wireValue, raw, 'BudgetMode');
 }
 
 enum BudgetTier {
-  saving('saving'),
-  moderate('moderate'),
-  comfort('comfort');
+  saving('saving', 'Rẻ'),
+  moderate('moderate', 'Vừa'),
+  comfort('comfort', 'Cao');
 
-  const BudgetTier(this.wireValue);
+  const BudgetTier(this.wireValue, this.displayLabel);
   final String wireValue;
+  final String displayLabel;
+
+  /// "Mức giá: Rẻ / Vừa / Cao".
+  String get priceLabel => 'Mức giá: $displayLabel';
 
   static BudgetTier fromWire(String raw) =>
       _parseWireEnum(BudgetTier.values, (t) => t.wireValue, raw, 'BudgetTier');
@@ -61,27 +67,29 @@ class PlanningConfig {
 }
 
 enum TimeSlot {
-  morning('morning'),
-  lunch('lunch'),
-  afternoon('afternoon'),
-  evening('evening'),
-  night('night');
+  morning('morning', 'Buổi sáng'),
+  lunch('lunch', 'Buổi trưa'),
+  afternoon('afternoon', 'Buổi chiều'),
+  evening('evening', 'Buổi tối'),
+  night('night', 'Ban đêm');
 
-  const TimeSlot(this.wireValue);
+  const TimeSlot(this.wireValue, this.displayLabel);
   final String wireValue;
+  final String displayLabel;
 
   static TimeSlot fromWire(String raw) =>
       _parseWireEnum(TimeSlot.values, (t) => t.wireValue, raw, 'TimeSlot');
 }
 
 enum MovementMode {
-  none('none'),
-  walking('walking'),
-  motorbike('motorbike'),
-  privateCar('private_car');
+  none('none', 'Không di chuyển'),
+  walking('walking', 'Đi bộ'),
+  motorbike('motorbike', 'Xe máy'),
+  privateCar('private_car', 'Ô tô riêng');
 
-  const MovementMode(this.wireValue);
+  const MovementMode(this.wireValue, this.displayLabel);
   final String wireValue;
+  final String displayLabel;
 
   static MovementMode fromWire(String raw) => _parseWireEnum(
         MovementMode.values,

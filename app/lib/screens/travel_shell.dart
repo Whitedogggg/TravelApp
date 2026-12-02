@@ -436,9 +436,9 @@ class _ShellVideoTab extends StatelessWidget {
           child: GlassSurface(
             child: LottieStateView(
               state: LottieVisualState.empty,
-              title: 'Video Review theo Destination',
+              title: 'Video Review theo điểm đến',
               subtitle:
-                  'Cần kết nối mạng với máy chủ Review để xem feed Video theo Destination.',
+                  'Cần kết nối mạng để xem Video Review theo điểm đến.',
               action: FilledButton.icon(
                 onPressed: onGoHome,
                 icon: const Icon(Icons.play_arrow_rounded),

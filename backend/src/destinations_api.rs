@@ -82,17 +82,17 @@ fn build_destination_quality_note(
     }
     if verified_reviews == 0 && unverified_reviews == 0 {
         return Some(
-            "Lưu ý chất lượng nguồn: Chưa có dữ liệu Review cho các Place tại Destination này; các nhận xét chưa có nguồn đều được bỏ qua.".to_string(),
+            "Lưu ý chất lượng nguồn: Chưa có Review cho các địa điểm ở điểm đến này; các nhận xét chưa có nguồn đều được bỏ qua.".to_string(),
         );
     }
     if verified_reviews == 0 {
         return Some(
-            "Lưu ý chất lượng nguồn: Dữ liệu Review hiện tại là nguồn tham khảo chưa kiểm chứng (unverified) và độ phủ còn hạn chế; hãy đối chiếu thực tế trước khi đi.".to_string(),
+            "Lưu ý chất lượng nguồn: Review hiện tại là nguồn tham khảo chưa kiểm chứng và độ phủ còn hạn chế; hãy đối chiếu thực tế trước khi đi.".to_string(),
         );
     }
     if places_with_reviews < total_places {
         return Some(
-            "Lưu ý chất lượng nguồn: Một số Place tại Destination này chưa có dữ liệu Review từ nguồn; các phần chưa rõ được bỏ qua.".to_string(),
+            "Lưu ý chất lượng nguồn: Một số địa điểm ở điểm đến này chưa có Review từ nguồn; các phần chưa rõ được bỏ qua.".to_string(),
         );
     }
     None

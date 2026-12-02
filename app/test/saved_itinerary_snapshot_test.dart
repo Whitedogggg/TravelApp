@@ -281,15 +281,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Tạo Itinerary'));
-    await tester.tap(find.text('Tạo Itinerary'));
+    await tester.ensureVisible(find.text('Tạo lịch trình'));
+    await tester.tap(find.text('Tạo lịch trình'));
     await tester.pumpAndSettle();
 
     await tester.ensureVisible(find.text('Lưu offline'));
     await tester.tap(find.text('Lưu offline'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Đã lưu snapshot'), findsOneWidget);
+    expect(find.textContaining('Đã lưu lịch trình'), findsOneWidget);
     expect(find.text('(1)'), findsOneWidget);
     expect((await store.listSnapshots()).length, 1);
 
@@ -298,13 +298,13 @@ void main() {
 
     expect(find.textContaining('Đà Lạt'), findsWidgets);
     expect(find.textContaining('2 ngày'), findsWidgets);
-    expect(find.textContaining('comfort'), findsWidgets);
+    expect(find.textContaining('Thoải mái'), findsWidgets);
     expect(find.textContaining('1.960.000 VND'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Xoá snapshot'));
+    await tester.tap(find.byTooltip('Xoá bản lưu'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Chưa có Itinerary nào được lưu offline.'), findsOneWidget);
+    expect(find.text('Chưa có lịch trình nào được lưu offline.'), findsOneWidget);
     expect(await store.listSnapshots(), isEmpty);
   });
 
@@ -327,8 +327,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Tạo Itinerary'));
-    await tester.tap(find.text('Tạo Itinerary'));
+    await tester.ensureVisible(find.text('Tạo lịch trình'));
+    await tester.tap(find.text('Tạo lịch trình'));
     await tester.pumpAndSettle();
     expect(onlineClient.generateCalls, 1);
 
@@ -363,13 +363,13 @@ void main() {
     expect(find.textContaining('Network offline'), findsNothing);
 
     // Offline scope & no-server-sync notice visible.
-    expect(find.textContaining('Đang xem snapshot offline'), findsOneWidget);
+    expect(find.textContaining('Đang xem bản lưu offline'), findsOneWidget);
     expect(
       find.textContaining('không gọi AI/tạo lại'),
       findsOneWidget,
     );
     expect(
-      find.textContaining('Phạm vi offline chỉ giới hạn trong Itinerary đã lưu'),
+      find.textContaining('Phạm vi offline chỉ giới hạn trong lịch trình đã lưu'),
       findsOneWidget,
     );
     expect(
@@ -378,7 +378,7 @@ void main() {
     );
 
     // BudgetMode, total + breakdown + per-item costs, and Review summaries retained.
-    expect(find.textContaining('BudgetMode: comfort'), findsOneWidget);
+    expect(find.textContaining('Ngân sách: Thoải mái'), findsOneWidget);
     expect(find.textContaining('1.960.000 VND'), findsOneWidget);
     expect(find.textContaining('40.000 VND'), findsWidgets);
     expect(find.textContaining('190.000 VND'), findsOneWidget);

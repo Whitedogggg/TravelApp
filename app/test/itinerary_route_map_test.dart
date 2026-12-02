@@ -232,14 +232,14 @@ void main() {
     expect(find.byType(FlutterMap), findsOneWidget);
     expect(find.byKey(const Key('itinerary-route-map-canvas')), findsOneWidget);
     expect(find.text('Tất cả'), findsOneWidget);
-    expect(find.text('Ngày 1 (3 Place)'), findsOneWidget);
-    expect(find.text('Ngày 2 (2 Place)'), findsOneWidget);
+    expect(find.text('Ngày 1 (3 địa điểm)'), findsOneWidget);
+    expect(find.text('Ngày 2 (2 địa điểm)'), findsOneWidget);
 
     // Day 1 initially has markers 1, 2, 3 (and Day 2 adds 1, 2).
     expect(find.byKey(const Key('map-marker-d1-o3')), findsOneWidget);
 
     // Select Day 2 only -> Day 1 marker 3 disappears, Day 2 markers 1 & 2 remain.
-    await tester.tap(find.text('Ngày 2 (2 Place)'));
+    await tester.tap(find.text('Ngày 2 (2 địa điểm)'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('map-marker-d1-o3')), findsNothing);
     expect(find.byKey(const Key('map-marker-d2-o1')), findsOneWidget);
@@ -251,9 +251,9 @@ void main() {
 
     expect(find.text('Tiệm Cà Phê Túi Mơ To'), findsOneWidget);
     expect(find.textContaining('75 phút'), findsOneWidget);
-    expect(find.textContaining('11.9557, 108.4648'), findsOneWidget);
+    expect(find.textContaining('11.9557, 108.4648'), findsNothing);
     expect(find.textContaining('1.82 km'), findsOneWidget);
-    expect(find.textContaining('Cụm 1'), findsOneWidget);
+    expect(find.textContaining('Cụm'), findsNothing);
   });
 
   testWidgets(
@@ -263,20 +263,20 @@ void main() {
 
     await tester.pumpWidget(TravelApp(apiClient: client));
 
-    await tester.ensureVisible(find.text('Bộ lọc PostGIS nâng cao (tuỳ chọn)'));
-    await tester.tap(find.text('Bộ lọc PostGIS nâng cao (tuỳ chọn)'));
+    await tester.ensureVisible(find.text('Bộ lọc nâng cao (tuỳ chọn)'));
+    await tester.tap(find.text('Bộ lọc nâng cao (tuỳ chọn)'));
     await tester.pumpAndSettle();
 
     await tester.ensureVisible(find.text('5 km'));
     await tester.tap(find.text('5 km'));
     await tester.ensureVisible(find.text('Ăn uống'));
     await tester.tap(find.text('Ăn uống'));
-    await tester.ensureVisible(find.text('Tier: moderate'));
-    await tester.tap(find.text('Tier: moderate'));
+    await tester.ensureVisible(find.text('Vừa'));
+    await tester.tap(find.text('Vừa'));
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Tạo Itinerary'));
-    await tester.tap(find.text('Tạo Itinerary'));
+    await tester.ensureVisible(find.text('Tạo lịch trình'));
+    await tester.tap(find.text('Tạo lịch trình'));
     await tester.pumpAndSettle();
 
     expect(client.lastRequest?.radiusKm, 5.0);

@@ -369,8 +369,8 @@ void main() {
         ),
       );
 
-      await tester.ensureVisible(find.text('Tạo Itinerary'));
-      await tester.tap(find.text('Tạo Itinerary'));
+      await tester.ensureVisible(find.text('Tạo lịch trình'));
+      await tester.tap(find.text('Tạo lịch trình'));
       await tester.pumpAndSettle();
 
       expect(find.text('Cần mạng để xem bản đồ'), findsOneWidget);

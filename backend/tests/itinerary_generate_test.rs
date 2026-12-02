@@ -4,6 +4,20 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
+/// User-facing backend notes are Vietnamese, without English domain terms or wire values.
+fn assert_vietnamese_note(note: &str) {
+    for term in [
+        "Place",
+        "Destination",
+        "Itinerary",
+        "DB",
+        "unverified",
+        "verified",
+    ] {
+        assert!(!note.contains(term), "note leaks {term:?}: {note}");
+    }
+}
+
 async fn setup_test_pool() -> sqlx::PgPool {
     backend::connect_and_migrate(5)
         .await
@@ -86,6 +100,7 @@ async fn post_generate_returns_grounded_day_by_day_itinerary_for_da_lat() {
         "expected explicit estimate disclaimer label, got {:?}",
         body["cost_label"]
     );
+    assert_vietnamese_note(body["cost_label"].as_str().unwrap());
     assert!(body.get("reviews").is_none());
 
     let days = body["days"].as_array().expect("days array");

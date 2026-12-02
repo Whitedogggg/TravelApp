@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-pub const ESTIMATE_COST_LABEL: &str = "Chi phí ước tính tham khảo (dữ liệu Place trong DB + ước lượng di chuyển theo khoảng cách), không phải giá cam kết.";
+pub const ESTIMATE_COST_LABEL: &str = "Chi phí ước tính tham khảo (theo dữ liệu địa điểm + ước lượng di chuyển theo khoảng cách), không phải giá cam kết.";
 
 const PREF_REST: &str = "rest";
 const PREF_LESS_TRAVEL: &str = "less_travel";
@@ -1050,13 +1050,13 @@ fn compute_itinerary_source_quality_note(days: &[ItineraryDay]) -> Option<String
 
     match (unverified_reviews > 0, missing_reviews > 0) {
         (true, true) => Some(
-            "Lưu ý chất lượng nguồn: Một số Place trong Itinerary chưa có Review hoặc chỉ có dữ liệu Review tham khảo chưa kiểm chứng (unverified); hãy kiểm tra lại thông tin thực tế trước khi đi.".to_string(),
+            "Lưu ý chất lượng nguồn: Một số địa điểm trong lịch trình chưa có Review hoặc chỉ có Review tham khảo chưa kiểm chứng; hãy kiểm tra lại thông tin thực tế trước khi đi.".to_string(),
         ),
         (true, false) => Some(
-            "Lưu ý chất lượng nguồn: Dữ liệu Review hiện tại là nguồn tham khảo chưa kiểm chứng (unverified); chi phí và trải nghiệm thực tế có thể thay đổi.".to_string(),
+            "Lưu ý chất lượng nguồn: Review hiện tại là nguồn tham khảo chưa kiểm chứng; chi phí và trải nghiệm thực tế có thể thay đổi.".to_string(),
         ),
         (false, true) => Some(
-            "Lưu ý chất lượng nguồn: Một số Place trong Itinerary chưa có dữ liệu Review từ nguồn; các thông tin chưa rõ được bỏ qua thay vì suy đoán.".to_string(),
+            "Lưu ý chất lượng nguồn: Một số địa điểm trong lịch trình chưa có Review từ nguồn; các thông tin chưa rõ được bỏ qua thay vì suy đoán.".to_string(),
         ),
         (false, false) => None,
     }

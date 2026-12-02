@@ -19,8 +19,8 @@ use sqlx::{PgPool, Row};
 
 use crate::cache::{ItineraryTemplateCache, NormalizedTemplateKey};
 use crate::domain::{
-    BudgetTier, GenerateItineraryRequest, Itinerary, PlaceRecord, PlaceType, ReviewChunkRecord,
-    resolve_price_range,
+    BudgetMode, BudgetTier, GenerateItineraryRequest, Itinerary, PlaceRecord, PlaceType,
+    ReviewChunkRecord, max_itinerary_days, resolve_price_range,
 };
 use crate::llm::{LlmPlannerClient, generate_grounded_itinerary_with_llm, llm_client_from_env};
 
@@ -303,6 +303,53 @@ async fn fetch_destination_places(
     Ok((destination_name, places))
 }
 
+/// Max days a `Destination` supports for every `BudgetMode`, after the lodging hard filter.
+pub(crate) async fn destination_max_days(
+    pool: &PgPool,
+    destination_id: &str,
+) -> Result<u8, ApiError> {
+    let filter = PlaceQueryFilter {
+        destination_id,
+        radius_meters: None,
+        center_lat: None,
+        center_lng: None,
+        place_types: Vec::new(),
+        budget_tiers: Vec::new(),
+    };
+    let (_, places) = fetch_destination_places(pool, &filter).await?;
+    let max_for = |budget_mode: BudgetMode| {
+        let allowed: Vec<PlaceRecord> = places
+            .iter()
+            .filter(|p| {
+                p.place_type != PlaceType::Lodging || budget_mode.allows_lodging_tier(p.budget_tier)
+            })
+            .cloned()
+            .collect();
+        let request = GenerateItineraryRequest {
+            destination_id: destination_id.to_string(),
+            days: 1,
+            travelers: domain::DEFAULT_TRAVELERS,
+            budget_mode,
+            preferences: Vec::new(),
+            radius_km: None,
+            center_lat: None,
+            center_lng: None,
+            place_types: Vec::new(),
+            budget_tiers: Vec::new(),
+        };
+        let max = max_itinerary_days(&request, &allowed, MAX_ITINERARY_DAYS);
+        // Multi-day trips need allowed-tier lodging (see generate_itinerary).
+        let has_lodging =
+            |list: &[PlaceRecord]| list.iter().any(|p| p.place_type == PlaceType::Lodging);
+        if has_lodging(&allowed) || !has_lodging(&places) {
+            max
+        } else {
+            max.min(1)
+        }
+    };
+    Ok(max_for(BudgetMode::Saving).min(max_for(BudgetMode::Comfort)))
+}
+
 async fn generate_itinerary(
     State(state): State<AppState>,
     Json(payload): Json<GenerateItineraryRequest>,
@@ -359,6 +406,13 @@ async fn generate_itinerary(
         return Err(ApiError::NotFound(format!(
             "No lodging matching budget_mode '{}' is available for Destination '{destination_id}' with the selected filters",
             payload.budget_mode.as_wire()
+        )));
+    }
+    let max_days = max_itinerary_days(&payload, &places, MAX_ITINERARY_DAYS);
+    if max_days > 0 && payload.days > max_days {
+        return Err(ApiError::BadRequest(format!(
+            "Destination '{destination_id}' supports at most {max_days} days without repeating a Place; requested {} days",
+            payload.days
         )));
     }
     let (mut itinerary, cacheable) = generate_grounded_itinerary_with_llm(

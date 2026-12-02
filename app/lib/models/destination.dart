@@ -21,7 +21,11 @@ class DestinationSummary {
     required this.placeCount,
     required this.verifiedReviewCount,
     required this.unverifiedReviewCount,
+    this.maxDays = maxItineraryDays,
   });
+
+  /// Server bound on requested days; also the fallback when a server omits `max_days`.
+  static const int maxItineraryDays = 14;
 
   final String destinationId;
   final String name;
@@ -29,6 +33,9 @@ class DestinationSummary {
   final int placeCount;
   final int verifiedReviewCount;
   final int unverifiedReviewCount;
+
+  /// Most days an `Itinerary` here can fill without repeating a `Place`.
+  final int maxDays;
 
   String get displayLabel =>
       '$name ($placeCount địa điểm • $verifiedReviewCount/${verifiedReviewCount + unverifiedReviewCount} kiểm chứng)';
@@ -41,6 +48,7 @@ class DestinationSummary {
       placeCount: (json['place_count'] as num).toInt(),
       verifiedReviewCount: (json['verified_review_count'] as num).toInt(),
       unverifiedReviewCount: (json['unverified_review_count'] as num).toInt(),
+      maxDays: (json['max_days'] as num?)?.toInt() ?? maxItineraryDays,
     );
   }
 }

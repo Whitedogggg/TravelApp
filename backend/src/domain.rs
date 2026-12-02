@@ -514,22 +514,11 @@ impl<'a> DaySelectionContext<'a> {
                     && !self.day_used.contains(&p.place_id)
                     && fits_mode(p)
             })
-            .or_else(|| {
-                ranked
-                    .iter()
-                    .copied()
-                    .find(|p| !self.day_used.contains(&p.place_id) && fits_mode(p))
-            })
+            // A Place appears at most once per Itinerary: never fall back to a used one.
             .or_else(|| {
                 ranked.iter().copied().find(|p| {
                     !self.trip_used.contains(&p.place_id) && !self.day_used.contains(&p.place_id)
                 })
-            })
-            .or_else(|| {
-                ranked
-                    .iter()
-                    .copied()
-                    .find(|p| !self.day_used.contains(&p.place_id))
             })?;
         Some(chosen)
     }
@@ -990,6 +979,13 @@ fn score_place(place: &PlaceRecord, ctx: ScoringContext<'_>) -> i32 {
     tier_score + pref_matches * 20 + comfort_intrinsic_bonus + same_cluster_bonus - distance_penalty
 }
 
+fn fresh_count(places: &[&PlaceRecord], trip_used: &HashSet<String>) -> usize {
+    places
+        .iter()
+        .filter(|p| !trip_used.contains(&p.place_id))
+        .count()
+}
+
 fn places_of_type(places: &[PlaceRecord], place_type: PlaceType) -> Vec<&PlaceRecord> {
     places
         .iter()
@@ -1198,6 +1194,48 @@ pub fn build_grounded_itinerary(
     destination_name: String,
     places: &[PlaceRecord],
 ) -> Option<Itinerary> {
+    let selected_days = plan_grounded_days(request, places)?;
+    hydrate_selected_itinerary(request, destination_name, places, &selected_days)
+}
+
+/// Most days (up to `cap`) the deterministic planner fills without repeating a Place, where
+/// every day has at least one meal and one sightseeing/cafe stop. 0 when not even one day fits.
+pub fn max_itinerary_days(
+    request: &GenerateItineraryRequest,
+    places: &[PlaceRecord],
+    cap: u8,
+) -> u8 {
+    let type_of: HashMap<&str, PlaceType> = places
+        .iter()
+        .map(|p| (p.place_id.as_str(), p.place_type))
+        .collect();
+    let day_is_filled = |day: &SelectedDaySlots| {
+        let has = |wanted: &[PlaceType]| {
+            day.items.iter().any(|slot| {
+                type_of
+                    .get(slot.place_id.as_str())
+                    .is_some_and(|t| wanted.contains(t))
+            })
+        };
+        has(&[PlaceType::Eating]) && has(&[PlaceType::Sightseeing, PlaceType::Cafe])
+    };
+    // shortcut: replans once per day count (cap is 14); switch to a count formula if Places grow large.
+    (1..=cap)
+        .take_while(|&days| {
+            let trial = GenerateItineraryRequest {
+                days,
+                ..request.clone()
+            };
+            plan_grounded_days(&trial, places).is_some_and(|plan| plan.iter().all(day_is_filled))
+        })
+        .last()
+        .unwrap_or(0)
+}
+
+fn plan_grounded_days(
+    request: &GenerateItineraryRequest,
+    places: &[PlaceRecord],
+) -> Option<Vec<SelectedDaySlots>> {
     if places.is_empty() {
         return None;
     }
@@ -1207,6 +1245,15 @@ pub fn build_grounded_itinerary(
     let eating = places_of_type(places, PlaceType::Eating);
     let cafes = places_of_type(places, PlaceType::Cafe);
     let lodging = places_of_type(places, PlaceType::Lodging);
+    let opposite_tier = match request.budget_mode {
+        BudgetMode::Saving => BudgetTier::Comfort,
+        BudgetMode::Comfort => BudgetTier::Saving,
+    };
+    let dinner_options: Vec<&PlaceRecord> = eating
+        .iter()
+        .copied()
+        .filter(|p| p.budget_tier != opposite_tier)
+        .collect();
 
     let lodging_ctx = ScoringContext {
         budget_mode: request.budget_mode,
@@ -1221,10 +1268,8 @@ pub fn build_grounded_itinerary(
 
     for day_number in 1..=request.days {
         // Fair share of fresh sightseeing per remaining day; the first morning stop is not extra.
-        let fresh_sightseeing = sightseeing
-            .iter()
-            .filter(|p| !ctx.trip_used.contains(&p.place_id))
-            .count();
+        let fresh_sightseeing = fresh_count(&sightseeing, &ctx.trip_used);
+
         let days_left = usize::from(request.days - day_number + 1);
         ctx.reset_day(
             chosen_lodging,
@@ -1238,10 +1283,18 @@ pub fn build_grounded_itinerary(
         ctx.push_slot(slots, morning, &sightseeing, None, Some(MORNING_END_MINS));
         ctx.fill_slot(slots, morning, &sightseeing, MORNING_END_MINS);
         ctx.push_slot(slots, TimeSlot::Lunch, &eating, None, None);
+        // Optional stops never take what a later day needs (one sightseeing, one lunch each),
+        // since a repeat may not fill the gap.
+        let later_days = usize::from(request.days - day_number);
         let afternoon_end = Some(AFTERNOON_END_MINS);
-        ctx.push_slot(slots, afternoon, &cafes, Some(&sightseeing), afternoon_end);
+        let spare_sightseeing = fresh_count(&sightseeing, &ctx.trip_used) > later_days;
+        let afternoon_fallback = spare_sightseeing.then_some(sightseeing.as_slice());
+        ctx.push_slot(slots, afternoon, &cafes, afternoon_fallback, afternoon_end);
         ctx.fill_slot(slots, afternoon, &sightseeing, AFTERNOON_END_MINS);
-        ctx.push_slot(slots, TimeSlot::Evening, &eating, None, None);
+        // Dinner also never comes from the opposite-end BudgetTier.
+        if fresh_count(&eating, &ctx.trip_used) > later_days {
+            ctx.push_slot(slots, TimeSlot::Evening, &dinner_options, None, None);
+        }
         if let Some(lodging_place) = chosen_lodging.filter(|_| day_number < request.days) {
             planned_slots.push(SelectedSlot {
                 time_slot: TimeSlot::Night,
@@ -1259,7 +1312,7 @@ pub fn build_grounded_itinerary(
         });
     }
 
-    hydrate_selected_itinerary(request, destination_name, places, &selected_days)
+    Some(selected_days)
 }
 
 #[cfg(test)]

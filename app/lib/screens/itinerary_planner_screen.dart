@@ -246,7 +246,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
   void _notifyPlanningConfigChanged() {
     widget.onPlanningConfigChanged?.call(
       PlanningConfig(
-        days: _selectedDays,
+        days: _days,
         budgetMode: _selectedBudgetMode,
         preferences: _selectedPreferences.toList()..sort(),
       ),
@@ -255,6 +255,24 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
 
   String _selectedDestinationId = 'da-lat';
   int _selectedDays = 2;
+
+  /// The selected Destination's max days (no repeated Place); unknown ids keep the server bound.
+  int get _maxDays => _destinations
+      .firstWhere(
+        (d) => d.destinationId == _selectedDestinationId,
+        orElse: () => const DestinationSummary(
+          destinationId: '',
+          name: '',
+          province: '',
+          placeCount: 0,
+          verifiedReviewCount: 0,
+          unverifiedReviewCount: 0,
+        ),
+      )
+      .maxDays;
+
+  /// Days actually requested: the choice, capped when a smaller Destination is picked.
+  int get _days => _selectedDays.clamp(1, _maxDays);
   int _selectedTravelers = defaultTravelers;
   BudgetMode _selectedBudgetMode = BudgetMode.saving;
   final Set<String> _selectedPreferences = {'good_food'};
@@ -478,7 +496,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
       final result = await widget.apiClient.generateItinerary(
         GenerateItineraryRequest(
           destinationId: _selectedDestinationId,
-          days: _selectedDays,
+          days: _days,
           travelers: _selectedTravelers,
           budgetMode: _selectedBudgetMode,
           preferences: _selectedPreferences.toList()..sort(),
@@ -651,9 +669,9 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                 const Text('Số ngày:'),
                 const SizedBox(width: 12),
                 DropdownButton<int>(
-                  value: _selectedDays,
+                  value: _days,
                   items: List.generate(
-                    14,
+                    _maxDays,
                     (idx) => DropdownMenuItem(
                       value: idx + 1,
                       child: Text('${idx + 1} ngày'),
@@ -668,6 +686,11 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                 ),
               ],
             ),
+            if (_maxDays < DestinationSummary.maxItineraryDays)
+              Text(
+                'Điểm đến này đủ địa điểm cho tối đa $_maxDays ngày không lặp lại.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             const SizedBox(height: 12),
             Row(
               children: [

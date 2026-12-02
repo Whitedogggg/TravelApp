@@ -219,7 +219,7 @@ pub fn build_anonymized_prompt(
          Select and order ONLY existing place_id values from the provided candidate list. \
          Never invent Place names, place_ids, coordinates, prices, or Reviews. \
          Return valid JSON matching the exact schema with days 1..={days} and non-empty items per day. \
-         Avoid repeating non-lodging place_ids across or within days when sufficient candidates exist. \
+         Never repeat a non-lodging place_id across or within days. \
          {budget_guidance}",
         days = request.days
     );
@@ -267,23 +267,6 @@ fn validate_llm_selection(
 
     let place_by_id: HashMap<&str, &PlaceRecord> =
         places.iter().map(|p| (p.place_id.as_str(), p)).collect();
-    let distinct_non_lodging_count = places
-        .iter()
-        .filter(|p| p.place_type != PlaceType::Lodging)
-        .count();
-
-    let total_non_lodging_slots: usize = selection
-        .days
-        .iter()
-        .flat_map(|d| d.items.iter())
-        .filter(|slot| {
-            place_by_id
-                .get(slot.place_id.as_str())
-                .is_some_and(|p| p.place_type != PlaceType::Lodging)
-        })
-        .count();
-    let disallow_cross_day_non_lodging_dups = total_non_lodging_slots <= distinct_non_lodging_count;
-
     let mut seen_days = HashSet::new();
     let mut trip_non_lodging_used = HashSet::new();
     let mut ordered_days: Vec<&LlmSelectedDay> = selection.days.iter().collect();
@@ -316,7 +299,6 @@ fn validate_llm_selection(
             }
             if record.place_type != PlaceType::Lodging
                 && !trip_non_lodging_used.insert(record.place_id.as_str())
-                && disallow_cross_day_non_lodging_dups
             {
                 return Err(format!(
                     "duplicate non-lodging place_id '{}' across days",

@@ -28,6 +28,8 @@ async fn setup_pool_with_destination(dest: &str) -> sqlx::PgPool {
          ($1 || '-sight-2', $1, 'Sight Two', 'sightseeing', 'saving', 30000, 60, ST_SetSRID(ST_MakePoint(108.015, 12.015), 4326)::geography, '{}'), \
          ($1 || '-eat-1', $1, 'Eat One', 'eating', 'saving', 40000, 45, ST_SetSRID(ST_MakePoint(108.02, 12.02), 4326)::geography, '{}'), \
          ($1 || '-eat-2', $1, 'Eat Two', 'eating', 'saving', 45000, 45, ST_SetSRID(ST_MakePoint(108.025, 12.025), 4326)::geography, '{}'), \
+         ($1 || '-sight-3', $1, 'Sight Three', 'sightseeing', 'saving', 20000, 60, ST_SetSRID(ST_MakePoint(108.018, 12.018), 4326)::geography, '{}'), \
+         ($1 || '-eat-3', $1, 'Eat Three', 'eating', 'saving', 50000, 45, ST_SetSRID(ST_MakePoint(108.028, 12.028), 4326)::geography, '{}'), \
          ($1 || '-cafe', $1, 'Cafe One', 'cafe', 'saving', 35000, 45, ST_SetSRID(ST_MakePoint(108.03, 12.03), 4326)::geography, '{}'), \
          ($1 || '-lodge', $1, 'Lodge One', 'lodging', 'saving', 300000, 480, ST_SetSRID(ST_MakePoint(108.04, 12.04), 4326)::geography, '{}')",
     )

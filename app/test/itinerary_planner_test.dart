@@ -637,6 +637,60 @@ void main() {
     expect(Itinerary.fromJson(json).travelers, 5);
     expect(Itinerary.fromJson(json..remove('travelers')).travelers, 2);
   });
+
+  testWidgets('Traveler sees a concrete start time for every stop',
+      (WidgetTester tester) async {
+    Map<String, dynamic> stop(int order, String slot, String start, String name) => {
+          'order': order,
+          'time_slot': slot,
+          'start_time': start,
+          'place_id': 'dl-$order',
+          'name': name,
+          'place_type': slot == 'lunch' ? 'eating' : 'sightseeing',
+          'budget_tier': 'saving',
+          'lat': 11.94,
+          'lng': 108.44,
+          'avg_duration_mins': 60,
+          'est_cost': 0,
+          'price_min': 0,
+          'price_max': 0,
+          'movement_est_cost': 0,
+          'movement_mode': 'none',
+        };
+    final fakeClient = FakeItineraryApiClient(
+      response: Itinerary.fromJson({
+        'destination_id': 'da-lat',
+        'destination_name': 'Đà Lạt',
+        'days_count': 1,
+        'budget_mode': 'saving',
+        'preferences': <String>[],
+        'currency': 'VND',
+        'total_est_cost': 0,
+        'cost_breakdown': {'food': 0, 'tickets': 0, 'movement': 0, 'lodging': 0},
+        'est_cost_is_estimate': true,
+        'cost_label': 'Chi phí ước tính tham khảo.',
+        'days': [
+          {
+            'day_number': 1,
+            'day_est_cost': 0,
+            'cost_breakdown': {'food': 0, 'tickets': 0, 'movement': 0, 'lodging': 0},
+            'items': [
+              stop(1, 'morning', '08:06', 'Hồ Xuân Hương'),
+              stop(2, 'lunch', '11:30', 'Quán Trưa'),
+            ],
+          },
+        ],
+      }),
+    );
+
+    await tester.pumpWidget(TravelApp(apiClient: fakeClient));
+    await tester.ensureVisible(find.text('Tạo lịch trình'));
+    await tester.tap(find.text('Tạo lịch trình'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Bắt đầu lúc 08:06'), findsOneWidget);
+    expect(find.text('Bắt đầu lúc 11:30'), findsOneWidget);
+  });
 }
 
 class _CompleterApiClient implements ItineraryApiClient {

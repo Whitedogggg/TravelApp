@@ -1171,6 +1171,11 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                if (item.startTime != null)
+                                  Text(
+                                    'Bắt đầu lúc ${item.startTime}',
+                                    style: theme.textTheme.labelMedium,
+                                  ),
                                 Text(
                                   item.name,
                                   style: theme.textTheme.titleSmall,

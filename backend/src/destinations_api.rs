@@ -50,9 +50,12 @@ pub struct PlaceSummary {
     pub name: String,
     pub place_type: PlaceType,
     pub budget_tier: BudgetTier,
-    pub est_cost: i64,
-    pub price_min: i64,
-    pub price_max: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub est_cost: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub price_min: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub price_max: Option<i64>,
     pub avg_duration_mins: i32,
     pub lat: f64,
     pub lng: f64,
@@ -269,9 +272,9 @@ pub(crate) async fn list_destination_places(
         let budget_tier = BudgetTier::parse(&budget_tier_raw).ok_or_else(|| {
             ApiError::Internal(format!("Invalid budget_tier in DB: {budget_tier_raw}"))
         })?;
-        let est_cost: i64 = row.get("est_cost");
-        let raw_min: i64 = row.get("price_min");
-        let raw_max: i64 = row.get("price_max");
+        let est_cost: Option<i64> = row.get("est_cost");
+        let raw_min: Option<i64> = row.get("price_min");
+        let raw_max: Option<i64> = row.get("price_max");
         let (price_min, price_max) = resolve_price_range(raw_min, raw_max, est_cost);
         let verified_review_count: i64 = row.get("verified_review_count");
         let unverified_review_count: i64 = row.get("unverified_review_count");

@@ -1211,7 +1211,7 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                                 Text(
                                   '${item.timeSlot.displayLabel} • ${item.placeType.displayLabel} • '
                                   '${item.budgetTier.priceLabel}\n'
-                                  'Khoảng giá: ${formatPriceRange(item.priceMin, item.priceMax, currency)} • '
+                                  '${item.priceMin != null && item.priceMax != null ? 'Khoảng giá: ${formatPriceRange(item.priceMin!, item.priceMax!, currency)} • ' : ''}'
                                   '${item.avgDurationMins} phút'
                                   '${item.distanceFromPrevKm != null ? ' • Cách điểm trước: ${item.distanceFromPrevKm!.toStringAsFixed(2)} km' : ''}'
                                   '${item.movementEstCost > 0 ? '\nDi chuyển (${item.movementMode.displayLabel}): +${formatCurrency(item.movementEstCost, currency)}' : ''}',
@@ -1224,10 +1224,11 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
-                              Text(
-                                formatCurrency(item.estCost, currency),
-                                style: theme.textTheme.labelLarge,
-                              ),
+                              if (item.estCost != null)
+                                Text(
+                                  formatCurrency(item.estCost!, currency),
+                                  style: theme.textTheme.labelLarge,
+                                ),
                               IconButton(
                                 key: ValueKey('favorite-toggle-${item.placeId}'),
                                 tooltip: isFav
@@ -1546,8 +1547,7 @@ class _DestinationPlacesSheetState extends State<_DestinationPlacesSheet> {
                                         title: Text(place.name),
                                         subtitle: Text(
                                           '${place.placeType.displayLabel} • ${place.budgetTier.priceLabel}\n'
-                                          // Destination places API always returns these fields.
-                                          'Khoảng giá: ${formatPriceRange(place.priceMin!, place.priceMax!, 'VND')} • ${place.avgDurationMins} phút\n'
+                                          '${place.priceMin != null && place.priceMax != null ? 'Khoảng giá: ${formatPriceRange(place.priceMin!, place.priceMax!, 'VND')} • ' : ''}${place.avgDurationMins} phút\n'
                                           'Review: ${place.verifiedReviewCount} đã kiểm chứng / ${place.unverifiedReviewCount} chưa kiểm chứng'
                                           '${place.isSample ? '\n$sampleDataLabel' : ''}',
                                         ),
@@ -1556,13 +1556,15 @@ class _DestinationPlacesSheetState extends State<_DestinationPlacesSheet> {
                                           crossAxisAlignment:
                                               CrossAxisAlignment.end,
                                           children: [
-                                            Text(
-                                              formatCurrency(
-                                                place.estCost!,
-                                                'VND',
+                                            if (place.estCost != null)
+                                              Text(
+                                                formatCurrency(
+                                                  place.estCost!,
+                                                  'VND',
+                                                ),
+                                                style:
+                                                    theme.textTheme.labelMedium,
                                               ),
-                                              style: theme.textTheme.labelMedium,
-                                            ),
                                             const SizedBox(height: 4),
                                             Text(
                                               isVerified

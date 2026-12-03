@@ -4,7 +4,7 @@ use std::time::Duration;
 use backend::ingestion::{
     CuratedPermittedFeedConnector, DEFAULT_TIKTOK_OEMBED_URL, IngestionError, IngestionReport,
     OsmOverpassConnector, PermittedSourceConnector, YouTubeDataApiConnector,
-    ingest_curated_tiktok_feed, ingest_from_connector, normalize_destination,
+    ingest_curated_tiktok_feed, ingest_from_connector, load_destination,
 };
 use sqlx::PgPool;
 
@@ -102,7 +102,8 @@ impl WorkerConfig {
     }
 }
 
-fn build_connectors(
+async fn build_connectors(
+    pool: &PgPool,
     config: &WorkerConfig,
 ) -> Result<Vec<Box<dyn PermittedSourceConnector>>, IngestionError> {
     let mut connectors: Vec<Box<dyn PermittedSourceConnector>> = Vec::new();
@@ -117,14 +118,14 @@ fn build_connectors(
                 "YOUTUBE_API_KEY env var is required for --youtube-query".to_string(),
             )
         })?;
-        let dest = normalize_destination(&config.destination, None, 11.9404, 108.4383)?;
+        let dest = load_destination(pool, &config.destination).await?;
         let base_url = std::env::var("YOUTUBE_API_BASE_URL")
             .unwrap_or_else(|_| backend::ingestion::DEFAULT_YOUTUBE_API_BASE_URL.to_string());
         connectors.push(Box::new(YouTubeDataApiConnector::new(
             base_url,
             api_key,
             query.clone(),
-            dest.name,
+            dest.destination_id,
             Some(dest.province),
             dest.center_lat,
             dest.center_lng,
@@ -219,10 +220,12 @@ async fn main() {
         return;
     }
 
-    let connectors = build_connectors(&config).unwrap_or_else(|err| {
-        eprintln!("permitted source configuration error: {err}");
-        std::process::exit(2);
-    });
+    let connectors = build_connectors(&pool, &config)
+        .await
+        .unwrap_or_else(|err| {
+            eprintln!("permitted source configuration error: {err}");
+            std::process::exit(2);
+        });
 
     if config.once {
         if let Err(err) =

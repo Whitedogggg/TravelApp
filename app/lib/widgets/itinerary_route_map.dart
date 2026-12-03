@@ -260,7 +260,8 @@ class _ItineraryRouteMapState extends State<ItineraryRouteMap> {
       'Thời lượng ước tính: ${item.avgDurationMins} phút',
       if (item.distanceFromPrevKm != null)
         'Cách điểm trước: ${item.distanceFromPrevKm!.toStringAsFixed(2)} km',
-      'Chi phí ước tính: ${formatCurrency(item.estCost, widget.itinerary.currency)}',
+      if (item.estCost != null)
+        'Chi phí ước tính: ${formatCurrency(item.estCost!, widget.itinerary.currency)}',
     ];
 
     return Container(

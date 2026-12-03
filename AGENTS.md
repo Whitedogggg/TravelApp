@@ -22,6 +22,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tool\smoke.ps1
 # App Flutter (từ app/) / Backend Rust (từ backend/)
 flutter analyze; flutter test; flutter build apk --debug   # iOS cần macOS + Xcode: flutter build ios
 cargo fmt --check; cargo clippy --all-targets -- -D warnings; cargo test; cargo run
+
+# Nạp dữ liệu thật Đà Lạt (OSM + TikTok đã duyệt) vào DB của DATABASE_URL, từ backend/ — xem data/da-lat/README.md
+cargo run --bin ingestion_worker -- --once --destination "Đà Lạt" --overpass-ql (Get-Content -Raw ..\data\da-lat\overpass.ql) --feed ..\data\da-lat\osm-nominatim-places.json --tiktok-feed ..\data\da-lat\tiktok-feed.json
 ```
 
 ## Navigation pointers

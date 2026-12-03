@@ -167,11 +167,15 @@ fn format_clock(mins: i32) -> String {
     format!("{:02}:{:02}", (mins / 60) % 24, mins % 60)
 }
 
-pub fn resolve_price_range(raw_min: i64, raw_max: i64, est_cost: i64) -> (i64, i64) {
-    if raw_max == 0 && est_cost > 0 {
-        (est_cost, est_cost)
-    } else {
-        (raw_min, raw_max)
+/// Legacy seed rows carry only `est_cost` (price_max 0); `None` means the price is unknown.
+pub fn resolve_price_range(
+    raw_min: Option<i64>,
+    raw_max: Option<i64>,
+    est_cost: Option<i64>,
+) -> (Option<i64>, Option<i64>) {
+    match (raw_max, est_cost) {
+        (None | Some(0), Some(est)) if est > 0 => (Some(est), Some(est)),
+        _ => (raw_min, raw_max),
     }
 }
 
@@ -221,13 +225,15 @@ pub struct CostBreakdown {
 
 impl CostBreakdown {
     /// `item_cost` is the per-person (or per-room for lodging) Place price; movement is per group.
+    /// An unknown Place price adds nothing; the cost label says so.
     pub fn add_item(
         &mut self,
         place_type: PlaceType,
-        item_cost: i64,
+        item_cost: Option<i64>,
         movement_cost: i64,
         travelers: u8,
     ) {
+        let item_cost = item_cost.unwrap_or(0);
         let travelers = i64::from(travelers);
         match place_type {
             PlaceType::Eating | PlaceType::Cafe => self.food += item_cost * travelers,
@@ -321,9 +327,12 @@ pub struct ItineraryItem {
     pub lat: f64,
     pub lng: f64,
     pub avg_duration_mins: i32,
-    pub est_cost: i64,
-    pub price_min: i64,
-    pub price_max: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub est_cost: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_min: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_max: Option<i64>,
     pub movement_est_cost: i64,
     pub movement_mode: MovementMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -353,9 +362,9 @@ pub struct PlaceRecord {
     pub name: String,
     pub place_type: PlaceType,
     pub budget_tier: BudgetTier,
-    pub est_cost: i64,
-    pub price_min: i64,
-    pub price_max: i64,
+    pub est_cost: Option<i64>,
+    pub price_min: Option<i64>,
+    pub price_max: Option<i64>,
     pub avg_duration_mins: i32,
     pub lat: f64,
     pub lng: f64,
@@ -1007,9 +1016,11 @@ fn rank_candidates<'a>(
             return score_cmp;
         }
         match ctx.budget_mode {
+            // Unknown prices rank after known ones.
             BudgetMode::Saving => a
                 .est_cost
-                .cmp(&b.est_cost)
+                .unwrap_or(i64::MAX)
+                .cmp(&b.est_cost.unwrap_or(i64::MAX))
                 .then_with(|| a.place_id.cmp(&b.place_id)),
             // In comfort mode, break ties by unhurried duration/quality rather than higher price.
             BudgetMode::Comfort => b
@@ -1153,8 +1164,17 @@ pub fn hydrate_selected_itinerary(
         cost_breakdown: total_breakdown,
         est_cost_is_estimate: true,
         cost_label: format!(
-            "{ESTIMATE_COST_LABEL} Tổng cho {} người.",
-            request.travelers
+            "{ESTIMATE_COST_LABEL} Tổng cho {} người.{}",
+            request.travelers,
+            if days
+                .iter()
+                .flat_map(|d| &d.items)
+                .any(|i| i.est_cost.is_none())
+            {
+                " Chưa gồm các địa điểm chưa rõ giá."
+            } else {
+                ""
+            }
         ),
         source_quality_note,
         days,
@@ -1347,9 +1367,9 @@ mod tests {
             name: "Quán Test".to_string(),
             place_type: PlaceType::Eating,
             budget_tier: BudgetTier::Saving,
-            est_cost: 35_000,
-            price_min: 30_000,
-            price_max: 40_000,
+            est_cost: Some(35_000),
+            price_min: Some(30_000),
+            price_max: Some(40_000),
             avg_duration_mins: 45,
             lat: 11.94,
             lng: 108.43,

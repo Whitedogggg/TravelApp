@@ -144,7 +144,7 @@ class PlaceSummary {
   }
 
   factory PlaceSummary.fromJson(Map<String, dynamic> json) {
-    final estCost = (json['est_cost'] as num).toInt();
+    final estCost = (json['est_cost'] as num?)?.toInt();
     return PlaceSummary(
       placeId: json['place_id'] as String,
       name: json['name'] as String,

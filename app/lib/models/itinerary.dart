@@ -293,9 +293,10 @@ class ItineraryItem {
   final double lat;
   final double lng;
   final int avgDurationMins;
-  final int estCost;
-  final int priceMin;
-  final int priceMax;
+  /// Null when the Place price is unknown (often for real OSM Places).
+  final int? estCost;
+  final int? priceMin;
+  final int? priceMax;
   final int movementEstCost;
   final MovementMode movementMode;
   final double? distanceFromPrevKm;
@@ -304,7 +305,7 @@ class ItineraryItem {
   final bool isSample;
 
   factory ItineraryItem.fromJson(Map<String, dynamic> json) {
-    final estCost = (json['est_cost'] as num).toInt();
+    final estCost = (json['est_cost'] as num?)?.toInt();
     final rawMovement = json['movement_mode'] as String?;
     final rawReview = json['review_summary'] as Map<String, dynamic>?;
     return ItineraryItem(
@@ -343,9 +344,9 @@ class ItineraryItem {
         'lat': lat,
         'lng': lng,
         'avg_duration_mins': avgDurationMins,
-        'est_cost': estCost,
-        'price_min': priceMin,
-        'price_max': priceMax,
+        if (estCost != null) 'est_cost': estCost,
+        if (priceMin != null) 'price_min': priceMin,
+        if (priceMax != null) 'price_max': priceMax,
         'movement_est_cost': movementEstCost,
         'movement_mode': movementMode.wireValue,
         if (distanceFromPrevKm != null)

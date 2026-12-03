@@ -537,7 +537,13 @@ fn parse_vnd_tokens(raw_text: &str) -> Vec<i64> {
                         amounts.push(val * 1_000);
                     }
                 } else if num_slice.contains('.') || num_slice.contains(',') {
-                    if (1_000..=50_000_000).contains(&val) {
+                    // Thousands groups only ("35.000"), so "14:15,16:30" opening hours are no price.
+                    let grouped = num_slice
+                        .trim_end_matches(['.', ','])
+                        .split(['.', ','])
+                        .skip(1)
+                        .all(|group| group.len() == 3);
+                    if grouped && (1_000..=50_000_000).contains(&val) {
                         amounts.push(val);
                     }
                 } else if (10_000..=50_000_000).contains(&val)
@@ -1130,7 +1136,11 @@ impl PermittedSourceConnector for OsmOverpassConnector {
                 if let Some(cuisine) = elem.tags.get("cuisine") {
                     tags.push(cuisine.clone());
                 }
-                let fee_free = elem.tags.get("fee").is_some_and(|f| f == "no");
+                // fee=no is a free entrance, not a free meal.
+                let sells_food = elem.tags.get("amenity").is_some_and(|a| {
+                    matches!(a.as_str(), "restaurant" | "fast_food" | "cafe" | "bar")
+                });
+                let fee_free = !sells_food && elem.tags.get("fee").is_some_and(|f| f == "no");
                 let raw_text = if fee_free {
                     format!("{place_name} miễn phí vé vào cổng theo dữ liệu OpenStreetMap.")
                 } else if let Some(hours) = elem.tags.get("opening_hours") {
@@ -1239,6 +1249,8 @@ async fn find_matching_place_id(
     }
 
     let incoming_slug = slugify_kebab(place_name);
+    // OSM records carry exact coordinates, so a shared generic name ("Bánh Tráng Nướng") far away is another Place.
+    let has_osm_identity = place_id_hint.is_some_and(|h| h.starts_with("osm-"));
     let rows = sqlx::query(
         "SELECT place_id, name, place_type, \
          ST_DWithin(coords, ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography, 120.0) AS is_nearby \
@@ -1259,7 +1271,7 @@ async fn find_matching_place_id(
         let is_nearby: bool = row.get("is_nearby");
         let existing_slug = slugify_kebab(&existing_name);
 
-        if existing_slug == incoming_slug
+        if (existing_slug == incoming_slug && (is_nearby || !has_osm_identity))
             || (is_nearby
                 && existing_type == expected_type
                 && tokens_similar(&existing_slug, &incoming_slug))

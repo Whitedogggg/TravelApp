@@ -1,0 +1,43 @@
+[
+  {
+    "source_kind": "curated_feed",
+    "source_url": "https://www.openstreetmap.org/way/1356287796",
+    "attribution": "© OpenStreetMap contributors (https://www.openstreetmap.org/copyright)",
+    "is_verified": true,
+    "destination": "Đà Lạt",
+    "place_id_hint": "osm-way-1356287796",
+    "place_name": "Thiền Viện Trúc Lâm",
+    "place_type_hint": "attraction",
+    "lat": 11.9041575,
+    "lng": 108.4347865,
+    "raw_text": "Thiền Viện Trúc Lâm mở cửa tham khảo Mo-Su 07:00-11:30, 13:30-17:00.",
+    "experience_note": "Giờ mở cửa tham khảo: Mo-Su 07:00-11:30, 13:30-17:00."
+  },
+  {
+    "source_kind": "curated_feed",
+    "source_url": "https://www.openstreetmap.org/relation/2390139",
+    "attribution": "© OpenStreetMap contributors (https://www.openstreetmap.org/copyright)",
+    "is_verified": true,
+    "destination": "Đà Lạt",
+    "place_id_hint": "osm-relation-2390139",
+    "place_name": "Hồ Xuân Hương",
+    "place_type_hint": "attraction",
+    "lat": 11.9450803,
+    "lng": 108.4487222,
+    "raw_text": "Hồ Xuân Hương được ghi nhận từ bản đồ mở OpenStreetMap."
+  },
+  {
+    "source_kind": "curated_feed",
+    "source_url": "https://www.openstreetmap.org/node/6089622990",
+    "attribution": "© OpenStreetMap contributors (https://www.openstreetmap.org/copyright)",
+    "is_verified": true,
+    "destination": "Đà Lạt",
+    "place_id_hint": "osm-node-6089622990",
+    "place_name": "Mê Linh Coffee Garden",
+    "place_type_hint": "cafe",
+    "lat": 11.9001444,
+    "lng": 108.3467469,
+    "tags": ["coffee_shop;tea"],
+    "raw_text": "Mê Linh Coffee Garden được ghi nhận từ bản đồ mở OpenStreetMap."
+  }
+]

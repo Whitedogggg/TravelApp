@@ -13,6 +13,23 @@ async fn spawn_mock_server(router: Router) -> String {
     format!("http://{addr}")
 }
 
+#[test]
+fn opening_hours_are_not_read_as_a_price() {
+    use backend::domain::PlaceType;
+    use backend::ingestion::classify_budget_tier;
+    let hours = classify_budget_tier(
+        PlaceType::Eating,
+        None,
+        None,
+        None,
+        None,
+        "Quán mở cửa tham khảo Mo-Su 09:00-14:15,16:30-21:15.",
+    );
+    assert_eq!(hours.est_cost, None);
+    let stated = classify_budget_tier(PlaceType::Eating, None, None, None, None, "Giá 35.000 VND.");
+    assert_eq!(stated.est_cost, Some(35_000));
+}
+
 async fn reset_destination(pool: &sqlx::PgPool, destination_id: &str) {
     sqlx::query("DELETE FROM destinations WHERE destination_id = $1")
         .bind(destination_id)
@@ -132,7 +149,7 @@ async fn osm_places_keep_unknown_prices_unknown_and_replace_sample_places_in_iti
     .execute(&pool)
     .await
     .expect("insert destination");
-    // A sample Place with the same name and spot as a real OSM Place must not absorb it.
+    // A sample Place with the same name and coordinates as a real OSM Place must not absorb it.
     sqlx::query(
         "INSERT INTO places (place_id, destination_id, name, place_type, budget_tier, est_cost, \
          price_min, price_max, avg_duration_mins, coords, is_sample) \
@@ -147,11 +164,17 @@ async fn osm_places_keep_unknown_prices_unknown_and_replace_sample_places_in_iti
     let element = |id: i64, lat: f64, lon: f64, tags: serde_json::Value| json!({ "type": "node", "id": id, "lat": lat, "lon": lon, "tags": tags });
     let elements = json!({ "elements": [
         element(9_000_000_001, 11.9400, 108.4400, json!({ "name": "Hồ Thử Nghiệm", "tourism": "attraction", "fee": "no" })),
-        element(9_000_000_002, 11.9410, 108.4410, json!({ "name": "Quán Bánh Căn Thử", "amenity": "restaurant" })),
+        element(9_000_000_002, 11.9410, 108.4410, json!({ "name": "Quán Bánh Căn Thử", "amenity": "restaurant", "fee": "no" })),
         element(9_000_000_003, 11.9420, 108.4420, json!({ "name": "Cà Phê Thử", "amenity": "cafe" })),
         element(9_000_000_004, 11.9430, 108.4430, json!({ "name": "Nhà Nghỉ Thử", "tourism": "guest_house" })),
         element(9_000_000_005, 11.9440, 108.4440, json!({ "name": "Khách Sạn Thử", "tourism": "hotel", "stars": "4" })),
         element(9_000_000_006, 11.9450, 108.4450, json!({ "name": "Vườn Thử", "tourism": "attraction" })),
+        // Same generic name far apart: two different OSM Places.
+        element(9_000_000_007, 11.9300, 108.4300, json!({ "name": "Bánh Tráng Nướng", "amenity": "restaurant" })),
+        element(9_000_000_008, 11.9500, 108.4300, json!({ "name": "Bánh Tráng Nướng", "amenity": "restaurant" })),
+        // The same Place mapped twice (node + way) a few metres apart merges.
+        element(9_000_000_009, 11.9350, 108.4350, json!({ "name": "Ga Thử", "tourism": "attraction" })),
+        json!({ "type": "way", "id": 9_000_000_010_i64, "center": { "lat": 11.9351, "lon": 108.4351 }, "tags": { "name": "Ga Thử", "tourism": "attraction" } }),
     ]});
     let base_url = spawn_mock_server(Router::new().route(
         "/overpass",
@@ -171,7 +194,8 @@ async fn osm_places_keep_unknown_prices_unknown_and_replace_sample_places_in_iti
     let report = ingest_from_connector(&pool, &osm)
         .await
         .expect("ingest OSM");
-    assert_eq!(report.places_inserted, 6, "{report:?}");
+    assert_eq!(report.places_inserted, 9, "{report:?}");
+    assert_eq!(report.places_deduplicated, 1, "{report:?}");
 
     let page = call(
         &pool,
@@ -187,6 +211,10 @@ async fn osm_places_keep_unknown_prices_unknown_and_replace_sample_places_in_iti
             .find(|p| p["name"] == name && p["is_sample"] == false)
             .unwrap_or_else(|| panic!("real place {name} in {page}"))
     };
+    assert!(
+        by_name("Quán Bánh Căn Thử").get("est_cost").is_none(),
+        "fee=no on a restaurant is not a free meal"
+    );
     let cafe = by_name("Cà Phê Thử");
     for field in ["est_cost", "price_min", "price_max"] {
         assert!(

@@ -57,6 +57,8 @@ pub struct PlaceSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub price_max: Option<i64>,
     pub avg_duration_mins: i32,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub duration_is_estimate: bool,
     pub lat: f64,
     pub lng: f64,
     pub verified_review_count: i64,
@@ -239,7 +241,7 @@ pub(crate) async fn list_destination_places(
 
     let rows = sqlx::query(
         "SELECT p.place_id, p.name, p.place_type, p.budget_tier, p.est_cost, \
-         p.price_min, p.price_max, p.avg_duration_mins, p.is_sample, \
+         p.price_min, p.price_max, p.avg_duration_mins, p.duration_is_estimate, p.is_sample, \
          ST_Y(p.coords::geometry) AS lat, ST_X(p.coords::geometry) AS lng, \
          COUNT(r.review_id) FILTER (WHERE r.is_verified = TRUE)::BIGINT AS verified_review_count, \
          COUNT(r.review_id) FILTER (WHERE r.is_verified = FALSE)::BIGINT AS unverified_review_count \
@@ -249,7 +251,7 @@ pub(crate) async fn list_destination_places(
            AND ($2::text IS NULL OR p.place_type = $2) \
            AND ($3::text IS NULL OR p.budget_tier = $3) \
          GROUP BY p.place_id, p.name, p.place_type, p.budget_tier, p.est_cost, \
-                  p.price_min, p.price_max, p.avg_duration_mins, p.coords, p.is_sample \
+                  p.price_min, p.price_max, p.avg_duration_mins, p.duration_is_estimate, p.coords, p.is_sample \
          ORDER BY p.place_id ASC \
          LIMIT $4 OFFSET $5",
     )
@@ -293,6 +295,7 @@ pub(crate) async fn list_destination_places(
             price_min,
             price_max,
             avg_duration_mins: row.get("avg_duration_mins"),
+            duration_is_estimate: row.get("duration_is_estimate"),
             lat: row.get("lat"),
             lng: row.get("lng"),
             verified_review_count,

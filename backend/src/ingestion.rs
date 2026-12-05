@@ -1395,10 +1395,10 @@ pub async fn ingest_records(
             raw.price_max,
             &raw.raw_text,
         );
-        let avg_duration_mins = raw
-            .avg_duration_mins
-            .filter(|&mins| mins > 0)
-            .unwrap_or_else(|| default_duration_mins(place_type));
+        let stated_duration = raw.avg_duration_mins.filter(|&mins| mins > 0);
+        let duration_is_estimate = stated_duration.is_none();
+        let avg_duration_mins =
+            stated_duration.unwrap_or_else(|| default_duration_mins(place_type));
         let clean_tags: Vec<String> = raw
             .tags
             .iter()
@@ -1444,10 +1444,11 @@ pub async fn ingest_records(
             sqlx::query(
                 "INSERT INTO places ( \
                      place_id, destination_id, name, place_type, budget_tier, \
-                     est_cost, price_min, price_max, avg_duration_mins, coords, tags \
+                     est_cost, price_min, price_max, avg_duration_mins, coords, tags, \
+                     duration_is_estimate \
                  ) VALUES ( \
                      $1, $2, $3, $4, $5, $6, $7, $8, $9, \
-                     ST_SetSRID(ST_MakePoint($10, $11), 4326)::geography, $12 \
+                     ST_SetSRID(ST_MakePoint($10, $11), 4326)::geography, $12, $13 \
                  )",
             )
             .bind(&candidate_id)
@@ -1462,6 +1463,7 @@ pub async fn ingest_records(
             .bind(raw.lng)
             .bind(raw.lat)
             .bind(&clean_tags)
+            .bind(duration_is_estimate)
             .execute(&mut *tx)
             .await
             .map_err(|err| IngestionError::DatabaseError(err.to_string()))?;

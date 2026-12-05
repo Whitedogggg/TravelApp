@@ -6,7 +6,7 @@ use axum::http::{HeaderMap, Request, StatusCode};
 use axum::routing::post;
 use backend::llm::{
     GeminiStructuredClient, LlmClientError, LlmFuture, LlmPlannerClient, LlmPlanningPrompt,
-    OpenAiStructuredClient, itinerary_selection_json_schema,
+    NoopFallbackLlmClient, OpenAiStructuredClient, itinerary_selection_json_schema,
 };
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -85,40 +85,62 @@ impl LlmPlannerClient for ScriptedLlmClient {
     }
 }
 
+/// The deterministic plan for `payload` (no LLM) as an LLM selection; `reverse` reorders each day.
+async fn planned_selection(pool: &sqlx::PgPool, payload: &Value, reverse: bool) -> Value {
+    let noop = Arc::new(NoopFallbackLlmClient);
+    let (status, body) = post_generate(
+        backend::build_router_with_llm(pool.clone(), noop),
+        payload.clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let days: Vec<Value> = body["days"]
+        .as_array()
+        .expect("days")
+        .iter()
+        .map(|day| {
+            let mut items: Vec<Value> = day["items"]
+                .as_array()
+                .expect("items")
+                .iter()
+                .map(|i| json!({ "time_slot": i["time_slot"], "place_id": i["place_id"] }))
+                .collect();
+            if reverse {
+                items.reverse();
+            }
+            json!({ "day_number": day["day_number"], "items": items })
+        })
+        .collect();
+    json!({ "days": days })
+}
+
+fn selection_ids(selection: &Value) -> Vec<String> {
+    selection["days"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|day| day["items"].as_array().unwrap().iter())
+        .map(|item| item["place_id"].as_str().unwrap().to_string())
+        .collect()
+}
+
 #[tokio::test]
 async fn slice_1_valid_structured_llm_selection_is_hydrated_from_db_and_recomputes_costs() {
     let pool = setup_test_pool().await;
+    let payload = json!({
+        "destination_id": "da-lat",
+        "days": 1,
+        "travelers": 1,
+        "budget_mode": "saving",
+        "preferences": ["good_food"]
+    });
+    // The LLM may only reorder the deterministic plan's Places (story 49).
+    let reordered = planned_selection(&pool, &payload, true).await;
 
-    let scripted_json = json!({
-        "days": [
-            {
-                "day_number": 1,
-                "items": [
-                    { "time_slot": "morning", "place_id": "dl-ho-xuan-huong" },
-                    { "time_slot": "lunch", "place_id": "dl-banh-mi-xiu-mai-bh" },
-                    { "time_slot": "afternoon", "place_id": "dl-an-cafe" },
-                    { "time_slot": "evening", "place_id": "dl-nem-nuong-ba-hung" },
-                    { "time_slot": "night", "place_id": "dl-hostel-pho-nui" }
-                ]
-            }
-        ]
-    })
-    .to_string();
-
-    let llm = Arc::new(ScriptedLlmClient::new(vec![Ok(scripted_json)]));
+    let llm = Arc::new(ScriptedLlmClient::new(vec![Ok(reordered.to_string())]));
     let app = backend::build_router_with_llm(pool.clone(), llm.clone());
 
-    let (status, body) = post_generate(
-        app,
-        json!({
-            "destination_id": "da-lat",
-            "days": 1,
-            "travelers": 1,
-            "budget_mode": "saving",
-            "preferences": ["good_food"]
-        }),
-    )
-    .await;
+    let (status, body) = post_generate(app, payload).await;
 
     assert_eq!(status, StatusCode::OK);
     assert_eq!(llm.prompts().len(), 1);
@@ -126,18 +148,11 @@ async fn slice_1_valid_structured_llm_selection_is_hydrated_from_db_and_recomput
     assert_eq!(body["destination_name"], "Đà Lạt");
 
     let items = body["days"][0]["items"].as_array().expect("day 1 items");
-    let expected_ids = [
-        "dl-ho-xuan-huong",
-        "dl-banh-mi-xiu-mai-bh",
-        "dl-an-cafe",
-        "dl-nem-nuong-ba-hung",
-    ];
-    // The LLM's night lodging on the last (only) day is dropped: a 1-day trip stays no night.
-    let actual_ids: Vec<&str> = items
+    let actual_ids: Vec<String> = items
         .iter()
-        .map(|item| item["place_id"].as_str().expect("place_id"))
+        .map(|item| item["place_id"].as_str().expect("place_id").to_string())
         .collect();
-    assert_eq!(actual_ids, expected_ids);
+    assert_eq!(actual_ids, selection_ids(&reordered), "LLM order is used");
 
     // Every name, coordinate, est_cost, and Review summary must come strictly from PostgreSQL.
     for item in items {
@@ -163,11 +178,83 @@ async fn slice_1_valid_structured_llm_selection_is_hydrated_from_db_and_recomput
         .iter()
         .map(|item| item["movement_est_cost"].as_i64().unwrap())
         .sum();
-    assert_eq!(body["days"][0]["cost_breakdown"]["food"], 130_000);
-    assert_eq!(body["days"][0]["cost_breakdown"]["tickets"], 0);
+    let cost_of = |types: &[&str]| -> i64 {
+        items
+            .iter()
+            .filter(|item| types.contains(&item["place_type"].as_str().unwrap()))
+            .map(|item| item["est_cost"].as_i64().unwrap_or(0))
+            .sum()
+    };
+    let (food, tickets) = (cost_of(&["eating", "cafe"]), cost_of(&["sightseeing"]));
+    assert_eq!(body["days"][0]["cost_breakdown"]["food"], food);
+    assert_eq!(body["days"][0]["cost_breakdown"]["tickets"], tickets);
     assert_eq!(body["days"][0]["cost_breakdown"]["lodging"], 0);
     assert_eq!(body["days"][0]["cost_breakdown"]["movement"], movement_sum);
-    assert_eq!(body["total_est_cost"], 130_000 + movement_sum);
+    assert_eq!(body["total_est_cost"], food + tickets + movement_sum);
+}
+
+#[tokio::test]
+async fn llm_may_only_reorder_the_deterministic_plan_places() {
+    let pool = setup_test_pool().await;
+    let payload = json!({ "destination_id": "da-lat", "days": 1, "budget_mode": "saving" });
+    let plan = planned_selection(&pool, &payload, false).await;
+    let plan_ids = selection_ids(&plan);
+    let all_eating: Vec<String> = sqlx::query_scalar(
+        "SELECT place_id FROM places WHERE destination_id = 'da-lat' AND place_type = 'eating'",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let outside = all_eating
+        .into_iter()
+        .find(|id| !plan_ids.contains(id))
+        .expect("an eating Place outside the plan");
+    // A real DB Place, but not one the deterministic plan chose.
+    let mut swapped = plan.clone();
+    let first_eating = swapped["days"][0]["items"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|item| item["time_slot"] == "lunch")
+        .expect("lunch");
+    first_eating["place_id"] = json!(outside);
+    let llm = Arc::new(ScriptedLlmClient::new(vec![
+        Ok(swapped.to_string()),
+        Ok(swapped.to_string()),
+    ]));
+
+    let (status, body) =
+        post_generate(backend::build_router_with_llm(pool, llm.clone()), payload).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let prompts = llm.prompts();
+    assert_eq!(prompts.len(), 2, "rejected, retried once, then fallback");
+    let mut candidate_ids: Vec<String> = prompts[0]
+        .candidates
+        .iter()
+        .map(|c| c.place_id.clone())
+        .collect();
+    let mut expected = plan_ids.clone();
+    candidate_ids.sort();
+    expected.sort();
+    assert_eq!(candidate_ids, expected, "LLM sees only the plan's Places");
+    assert!(
+        prompts[1]
+            .retry_error
+            .as_deref()
+            .is_some_and(|msg| msg.contains(&outside))
+    );
+    assert_eq!(selection_ids(&planned_selection_from(&body)), plan_ids);
+}
+
+fn planned_selection_from(body: &Value) -> Value {
+    let days: Vec<Value> = body["days"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|day| json!({ "items": day["items"] }))
+        .collect();
+    json!({ "days": days })
 }
 
 #[tokio::test]
@@ -187,19 +274,14 @@ async fn slice_2_hallucinated_place_id_and_invented_fields_retry_once_then_succe
     })
     .to_string();
 
-    let valid_retry = json!({
-        "days": [
-            {
-                "day_number": 1,
-                "items": [
-                    { "time_slot": "morning", "place_id": "dl-quang-truong-lam-vien" },
-                    { "time_slot": "lunch", "place_id": "dl-banh-uot-long-ga-trang" },
-                    { "time_slot": "night", "place_id": "dl-hostel-pho-nui" }
-                ]
-            }
-        ]
-    })
-    .to_string();
+    let case_a_payload = json!({
+        "destination_id": "da-lat",
+        "days": 1,
+        "budget_mode": "saving",
+        "preferences": []
+    });
+    let valid_retry_selection = planned_selection(&pool, &case_a_payload, true).await;
+    let valid_retry = valid_retry_selection.to_string();
 
     let retry_llm = Arc::new(ScriptedLlmClient::new(vec![
         Ok(hallucinated_id),
@@ -207,12 +289,7 @@ async fn slice_2_hallucinated_place_id_and_invented_fields_retry_once_then_succe
     ]));
     let (status_a, body_a) = post_generate(
         backend::build_router_with_llm(pool.clone(), retry_llm.clone()),
-        json!({
-            "destination_id": "da-lat",
-            "days": 1,
-            "budget_mode": "saving",
-            "preferences": []
-        }),
+        case_a_payload,
     )
     .await;
 
@@ -227,15 +304,9 @@ async fn slice_2_hallucinated_place_id_and_invented_fields_retry_once_then_succe
             .is_some_and(|msg| msg.contains("dl-invented-place-999")),
         "retry prompt must carry validation error details"
     );
-    let ids_a: Vec<&str> = body_a["days"][0]["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|item| item["place_id"].as_str().unwrap())
-        .collect();
     assert_eq!(
-        ids_a,
-        vec!["dl-quang-truong-lam-vien", "dl-banh-uot-long-ga-trang"]
+        selection_ids(&planned_selection_from(&body_a)),
+        selection_ids(&valid_retry_selection)
     );
 
     // Case B: First response injects invented price/name fields (rejected by deny_unknown_fields),
@@ -496,18 +567,13 @@ async fn slice_3_provider_http_500_and_timeout_trigger_safe_non_ai_fallback() {
 async fn slice_4_no_pii_sent_to_llm_and_schema_contains_zero_user_strings() {
     let pool = setup_test_pool().await;
 
-    let valid_selection = json!({
-        "days": [
-            {
-                "day_number": 1,
-                "items": [
-                    { "time_slot": "morning", "place_id": "dl-ho-xuan-huong" },
-                    { "time_slot": "lunch", "place_id": "dl-banh-mi-xiu-mai-bh" }
-                ]
-            }
-        ]
-    })
-    .to_string();
+    let plan_payload = json!({
+        "destination_id": "da-lat", "days": 1, "budget_mode": "saving",
+        "preferences": ["good_food", "nice_views"]
+    });
+    let valid_selection = planned_selection(&pool, &plan_payload, false)
+        .await
+        .to_string();
 
     let llm = Arc::new(ScriptedLlmClient::new(vec![Ok(valid_selection)]));
     let app = backend::build_router_with_llm(pool, llm.clone());
@@ -602,29 +668,25 @@ async fn slice_5_openai_and_gemini_adapters_send_strict_schema_and_differentiate
     let pool = setup_test_pool().await;
 
     // 1) OpenAiStructuredClient with BudgetMode=saving against local mock HTTP server.
-    let (openai_url, openai_calls) = spawn_mock_provider_server(|_, _, _| async {
-        let selection = json!({
-            "days": [
-                {
-                    "day_number": 1,
-                    "items": [
-                        { "time_slot": "morning", "place_id": "dl-ho-xuan-huong" },
-                        { "time_slot": "lunch", "place_id": "dl-banh-mi-xiu-mai-bh" },
-                        { "time_slot": "afternoon", "place_id": "dl-an-cafe" },
-                        { "time_slot": "night", "place_id": "dl-hostel-pho-nui" }
-                    ]
-                }
-            ]
-        })
+    let saving_payload = json!({
+        "destination_id": "da-lat", "days": 1, "budget_mode": "saving",
+        "preferences": ["good_food"]
+    });
+    let saving_selection = planned_selection(&pool, &saving_payload, true)
+        .await
         .to_string();
-        (
-            StatusCode::OK,
-            json!({
-                "choices": [
-                    { "message": { "content": selection } }
-                ]
-            }),
-        )
+    let (openai_url, openai_calls) = spawn_mock_provider_server(move |_, _, _| {
+        let selection = saving_selection.clone();
+        async move {
+            (
+                StatusCode::OK,
+                json!({
+                    "choices": [
+                        { "message": { "content": selection } }
+                    ]
+                }),
+            )
+        }
     })
     .await;
 
@@ -679,33 +741,29 @@ async fn slice_5_openai_and_gemini_adapters_send_strict_schema_and_differentiate
     assert!(!openai_user.contains("secret@example.com"));
 
     // 2) GeminiStructuredClient with BudgetMode=comfort against local mock HTTP server.
-    let (gemini_url, gemini_calls) = spawn_mock_provider_server(|_, _, _| async {
-        let selection = json!({
-            "days": [
-                {
-                    "day_number": 1,
-                    "items": [
-                        { "time_slot": "morning", "place_id": "dl-thung-lung-tinh-yeu" },
-                        { "time_slot": "lunch", "place_id": "dl-com-nieu-nhu-ngoc" },
-                        { "time_slot": "afternoon", "place_id": "dl-horizon-coffee" },
-                        { "time_slot": "night", "place_id": "dl-resort-ho-tuyen-lam" }
-                    ]
-                }
-            ]
-        })
+    let comfort_payload = json!({
+        "destination_id": "da-lat", "days": 1, "budget_mode": "comfort",
+        "preferences": ["rest", "nice_views"]
+    });
+    let comfort_selection = planned_selection(&pool, &comfort_payload, true)
+        .await
         .to_string();
-        (
-            StatusCode::OK,
-            json!({
-                "candidates": [
-                    {
-                        "content": {
-                            "parts": [{ "text": selection }]
+    let (gemini_url, gemini_calls) = spawn_mock_provider_server(move |_, _, _| {
+        let selection = comfort_selection.clone();
+        async move {
+            (
+                StatusCode::OK,
+                json!({
+                    "candidates": [
+                        {
+                            "content": {
+                                "parts": [{ "text": selection }]
+                            }
                         }
-                    }
-                ]
-            }),
-        )
+                    ]
+                }),
+            )
+        }
     })
     .await;
 

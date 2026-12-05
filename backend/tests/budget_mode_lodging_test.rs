@@ -161,3 +161,57 @@ async fn destination_without_allowed_tier_lodging_returns_clear_message() {
     assert!(message.contains("lodging"), "{message}");
     assert!(message.contains("comfort"), "{message}");
 }
+
+#[tokio::test]
+async fn comfort_still_reaches_saving_tier_dinner_and_favored_extra_stops() {
+    let pool = backend::connect_and_migrate(5)
+        .await
+        .expect("connect + migrate");
+    let dest = "test-cr-scoring-only";
+    sqlx::query("DELETE FROM destinations WHERE destination_id = $1")
+        .bind(dest)
+        .execute(&pool)
+        .await
+        .expect("cleanup");
+    sqlx::query(
+        "INSERT INTO destinations (destination_id, name, province, center) \
+         VALUES ($1, 'Scoring Town', 'Test Province', ST_SetSRID(ST_MakePoint(108.0, 12.0), 4326)::geography)",
+    )
+    .bind(dest)
+    .execute(&pool)
+    .await
+    .expect("insert destination");
+    // Only saving-tier eating, and a saving-tier sight the Traveler's preference favors.
+    sqlx::query(
+        "INSERT INTO places (place_id, destination_id, name, place_type, budget_tier, est_cost, avg_duration_mins, coords, tags) VALUES \
+         ($1 || '-view', $1, 'Comfort View', 'sightseeing', 'comfort', 200000, 60, ST_SetSRID(ST_MakePoint(108.0, 12.0), 4326)::geography, '{}'), \
+         ($1 || '-photo', $1, 'Photo Spot', 'sightseeing', 'saving', 10000, 60, ST_SetSRID(ST_MakePoint(108.0, 12.0), 4326)::geography, '{nice_views,rest}'), \
+         ($1 || '-eat-1', $1, 'Eat One', 'eating', 'saving', 40000, 45, ST_SetSRID(ST_MakePoint(108.001, 12.0), 4326)::geography, '{}'), \
+         ($1 || '-eat-2', $1, 'Eat Two', 'eating', 'saving', 45000, 45, ST_SetSRID(ST_MakePoint(108.002, 12.0), 4326)::geography, '{}')",
+    )
+    .bind(dest)
+    .execute(&pool)
+    .await
+    .expect("insert places");
+
+    let app = backend::build_router_with_llm(pool.clone(), Arc::new(NoopFallbackLlmClient));
+    let (status, body) = post_generate(
+        app,
+        json!({ "destination_id": dest, "days": 1, "budget_mode": "comfort", "preferences": ["nice_views", "rest"] }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let items = body["days"][0]["items"].as_array().expect("items");
+    let ids: Vec<&str> = items
+        .iter()
+        .map(|i| i["place_id"].as_str().unwrap())
+        .collect();
+    assert!(ids.contains(&"test-cr-scoring-only-photo"), "{ids:?}");
+    assert!(
+        items
+            .iter()
+            .any(|i| i["time_slot"] == "evening" && i["budget_tier"] == "saving"),
+        "comfort trip still gets a (saving-tier) dinner: {ids:?}"
+    );
+}

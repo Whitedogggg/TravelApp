@@ -228,6 +228,8 @@ async fn osm_places_keep_unknown_prices_unknown_and_replace_sample_places_in_iti
     assert_eq!(lake["price_max"], 0);
     assert_eq!(by_name("Nhà Nghỉ Thử")["budget_tier"], "saving");
     assert_eq!(by_name("Khách Sạn Thử")["budget_tier"], "comfort");
+    // OSM states no visit duration: the ingestion default is flagged as a general estimate.
+    assert_eq!(cafe["duration_is_estimate"], true, "{cafe}");
 
     // OSM records are attribution, not videos: the Video feed stays empty here.
     let feed = call(
@@ -253,11 +255,20 @@ async fn osm_places_keep_unknown_prices_unknown_and_replace_sample_places_in_iti
             })),
         )
         .await;
+        let mut unknown_prices = 0;
         for day in itinerary["days"].as_array().expect("days") {
             for item in day["items"].as_array().expect("items") {
                 assert_eq!(item["is_sample"], false, "real Places only: {item}");
+                assert_eq!(item["duration_is_estimate"], true, "{item}");
+                unknown_prices += usize::from(item.get("est_cost").is_none());
             }
         }
+        assert!(unknown_prices > 0);
+        let label = itinerary["cost_label"].as_str().expect("cost_label");
+        assert!(
+            label.contains(&format!("Chưa gồm {unknown_prices} địa điểm chưa rõ giá")),
+            "{label}"
+        );
     }
     reset_destination(&pool, dest_id).await;
 }

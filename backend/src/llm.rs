@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 
 use crate::domain::{
     BudgetMode, BudgetTier, GenerateItineraryRequest, Itinerary, PlaceRecord, PlaceType,
-    SelectedDaySlots, SelectedSlot, TimeSlot, build_grounded_itinerary, clean_review_text,
-    hydrate_selected_itinerary,
+    SelectedDaySlots, SelectedSlot, TimeSlot, clean_review_text, hydrate_selected_itinerary,
+    plan_grounded_days,
 };
 pub use crate::domain::{sanitize_preferences, strip_pii};
 
@@ -217,7 +217,8 @@ pub fn build_anonymized_prompt(
 
     let system_instructions = format!(
         "You are a grounded Vietnam travel itinerary selector. \
-         Select and order ONLY existing place_id values from the provided candidate list. \
+         The candidates are the Places of an already-planned itinerary: only reorder them across \
+         time slots and days, using every candidate place_id and nothing else. \
          Never invent Place names, place_ids, coordinates, prices, or Reviews. \
          Return valid JSON matching the exact schema with days 1..={days} and non-empty items per day. \
          Never repeat a non-lodging place_id across or within days. \
@@ -337,15 +338,41 @@ pub async fn generate_grounded_itinerary_with_llm(
     destination_name: String,
     places: &[PlaceRecord],
 ) -> Option<(Itinerary, bool)> {
-    if places.is_empty() {
-        return None;
-    }
+    // Story 49: the deterministic plan is primary; the LLM may only reorder its Places.
+    let plan = plan_grounded_days(request, places)?;
+    let fallback = |cacheable: bool| {
+        hydrate_selected_itinerary(request, destination_name.clone(), places, &plan)
+            .map(|itinerary| (itinerary, cacheable))
+    };
+    let planned_ids: HashSet<&str> = plan
+        .iter()
+        .flat_map(|day| &day.items)
+        .map(|slot| slot.place_id.as_str())
+        .collect();
+    let plan_places: Vec<PlaceRecord> = places
+        .iter()
+        .filter(|p| planned_ids.contains(p.place_id.as_str()))
+        .cloned()
+        .collect();
+    let validate = |raw_json: &str| {
+        parse_and_validate(raw_json, request.days, &plan_places).and_then(|selected| {
+            let selected_ids: HashSet<&str> = selected
+                .iter()
+                .flat_map(|day| &day.items)
+                .map(|slot| slot.place_id.as_str())
+                .collect();
+            match planned_ids.iter().find(|id| !selected_ids.contains(*id)) {
+                Some(missing) => Err(format!("planned place_id '{missing}' is missing")),
+                None => Ok(selected),
+            }
+        })
+    };
 
-    let first_prompt = build_anonymized_prompt(request, &destination_name, places, None);
+    let first_prompt = build_anonymized_prompt(request, &destination_name, &plan_places, None);
     let first_result = llm.plan_itinerary(&first_prompt).await;
 
     let retry_error = match first_result {
-        Ok(raw_json) => match parse_and_validate(&raw_json, request.days, places) {
+        Ok(raw_json) => match validate(&raw_json) {
             Ok(selected_days) => {
                 if let Some(itinerary) = hydrate_selected_itinerary(
                     request,
@@ -359,28 +386,22 @@ pub async fn generate_grounded_itinerary_with_llm(
             }
             Err(validation_err) => validation_err,
         },
-        Err(LlmClientError::NotConfigured) => {
-            return build_grounded_itinerary(request, destination_name, places)
-                .map(|itinerary| (itinerary, true));
-        }
-        Err(_) => {
-            return build_grounded_itinerary(request, destination_name, places)
-                .map(|itinerary| (itinerary, false));
-        }
+        Err(LlmClientError::NotConfigured) => return fallback(true),
+        Err(_) => return fallback(false),
     };
 
     // Retry once on malformed JSON or validation failure with correction details.
     let retry_prompt =
-        build_anonymized_prompt(request, &destination_name, places, Some(retry_error));
+        build_anonymized_prompt(request, &destination_name, &plan_places, Some(retry_error));
     if let Ok(raw_json) = llm.plan_itinerary(&retry_prompt).await
-        && let Ok(selected_days) = parse_and_validate(&raw_json, request.days, places)
+        && let Ok(selected_days) = validate(&raw_json)
         && let Some(itinerary) =
             hydrate_selected_itinerary(request, destination_name.clone(), places, &selected_days)
     {
         return Some((itinerary, true));
     }
 
-    build_grounded_itinerary(request, destination_name, places).map(|itinerary| (itinerary, false))
+    fallback(false)
 }
 
 pub struct NoopFallbackLlmClient;

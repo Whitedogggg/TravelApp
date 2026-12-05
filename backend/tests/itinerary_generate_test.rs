@@ -347,10 +347,27 @@ async fn post_generate_supports_multi_day_and_materially_different_saving_vs_com
         "saving should avoid comfort-tier places when saving/moderate options exist: {saving_tiers:?}"
     );
     let comfort_tiers = collect_tiers(&comfort_body);
-    assert!(
-        comfort_tiers.iter().all(|tier| tier != "saving"),
-        "comfort should avoid saving-tier places when comfort/moderate options exist: {comfort_tiers:?}"
-    );
+    // Only lodging is tier-filtered: once Đà Lạt's 3 comfort/moderate eating Places are used,
+    // the 4th meal of a 2-day comfort trip may be a saving-tier one, but nothing else is.
+    let comfort_items: Vec<&Value> = comfort_body["days"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|day| day["items"].as_array().unwrap().iter())
+        .collect();
+    let upscale_meals = comfort_items
+        .iter()
+        .filter(|i| i["place_type"] == "eating" && i["budget_tier"] != "saving")
+        .count();
+    for item in comfort_items
+        .iter()
+        .filter(|i| i["budget_tier"] == "saving")
+    {
+        assert!(
+            item["place_type"] == "eating" && upscale_meals == 3,
+            "comfort should avoid saving-tier places when comfort/moderate options exist: {comfort_tiers:?}"
+        );
+    }
     assert!(
         comfort_tiers.iter().any(|tier| tier == "comfort"),
         "comfort must include comfort-tier places: {comfort_tiers:?}"

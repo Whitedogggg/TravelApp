@@ -19,10 +19,15 @@ pub enum BudgetMode {
 impl BudgetMode {
     /// ADR-0004 (amended): lodging is hard-filtered by BudgetMode; other PlaceTypes only score.
     pub fn allows_lodging_tier(self, tier: BudgetTier) -> bool {
-        !matches!(
-            (self, tier),
-            (Self::Saving, BudgetTier::Comfort) | (Self::Comfort, BudgetTier::Saving)
-        )
+        tier != self.opposite_tier()
+    }
+
+    /// The `BudgetTier` at the other end of this `BudgetMode`.
+    pub fn opposite_tier(self) -> BudgetTier {
+        match self {
+            Self::Saving => BudgetTier::Comfort,
+            Self::Comfort => BudgetTier::Saving,
+        }
     }
 
     pub fn as_wire(self) -> &'static str {
@@ -327,6 +332,9 @@ pub struct ItineraryItem {
     pub lat: f64,
     pub lng: f64,
     pub avg_duration_mins: i32,
+    /// The duration is an ingestion default, not a stated one (shown as a general estimate).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub duration_is_estimate: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub est_cost: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -366,6 +374,7 @@ pub struct PlaceRecord {
     pub price_min: Option<i64>,
     pub price_max: Option<i64>,
     pub avg_duration_mins: i32,
+    pub duration_is_estimate: bool,
     pub lat: f64,
     pub lng: f64,
     pub cluster_id: Option<i32>,
@@ -452,7 +461,7 @@ impl<'a> DaySelectionContext<'a> {
     }
 
     /// Adds extra stops until the time budget runs out. Extras are optional, so they take only
-    /// fresh Places whose `BudgetTier` is not the opposite end of the `BudgetMode`.
+    /// fresh Places that score well for the `BudgetMode` (scoring, never a tier filter).
     fn fill_slot(
         &mut self,
         slots: &mut Vec<SelectedSlot>,
@@ -460,16 +469,11 @@ impl<'a> DaySelectionContext<'a> {
         candidates: &[&'a PlaceRecord],
         end_by_mins: i32,
     ) {
-        let opposite_tier = match self.budget_mode {
-            BudgetMode::Saving => BudgetTier::Comfort,
-            BudgetMode::Comfort => BudgetTier::Saving,
-        };
         while self.extra_stops_left > 0 {
             let ctx = self.scoring_context();
             let fresh = rank_candidates(candidates, ctx).into_iter().find(|p| {
                 !self.trip_used.contains(&p.place_id)
                     && !self.day_used.contains(&p.place_id)
-                    && p.budget_tier != opposite_tier
                     && score_place(p, ctx) >= 0
             });
             match fresh {
@@ -928,14 +932,14 @@ fn estimate_movement(
 
 fn score_place(place: &PlaceRecord, ctx: ScoringContext<'_>) -> i32 {
     // Score priorities without conflating BudgetTier with BudgetMode: cross-tier places stay
-    // reachable when Traveler preferences strongly favor them.
+    // reachable when Traveler preferences strongly favor them. The opposite tier is never
+    // filtered out (only lodging is), so its penalty needs two preference matches plus a
+    // same-cluster bonus to make an optional stop.
     let tier_score = match (ctx.budget_mode, place.budget_tier) {
-        (BudgetMode::Saving, BudgetTier::Saving) => 30,
-        (BudgetMode::Saving, BudgetTier::Moderate) => 15,
-        (BudgetMode::Saving, BudgetTier::Comfort) => -35,
-        (BudgetMode::Comfort, BudgetTier::Comfort) => 35,
-        (BudgetMode::Comfort, BudgetTier::Moderate) => 15,
-        (BudgetMode::Comfort, BudgetTier::Saving) => -35,
+        (_, tier) if tier == ctx.budget_mode.opposite_tier() => -50,
+        (_, BudgetTier::Moderate) => 15,
+        (BudgetMode::Saving, _) => 30,
+        (BudgetMode::Comfort, _) => 35,
     };
 
     let pref_matches = ctx
@@ -1116,6 +1120,7 @@ pub fn hydrate_selected_itinerary(
                 lat: record.lat,
                 lng: record.lng,
                 avg_duration_mins: record.avg_duration_mins,
+                duration_is_estimate: record.duration_is_estimate,
                 est_cost: record.est_cost,
                 price_min: record.price_min,
                 price_max: record.price_max,
@@ -1151,6 +1156,16 @@ pub fn hydrate_selected_itinerary(
 
     let total_est_cost = total_breakdown.total();
     let source_quality_note = compute_itinerary_source_quality_note(&days);
+    let unknown_price_places: HashSet<&str> = days
+        .iter()
+        .flat_map(|d| &d.items)
+        .filter(|i| i.est_cost.is_none())
+        .map(|i| i.place_id.as_str())
+        .collect();
+    let unknown_price_note = match unknown_price_places.len() {
+        0 => String::new(),
+        n => format!(" Chưa gồm {n} địa điểm chưa rõ giá."),
+    };
 
     Some(Itinerary {
         destination_id: request.destination_id.trim().to_string(),
@@ -1164,17 +1179,8 @@ pub fn hydrate_selected_itinerary(
         cost_breakdown: total_breakdown,
         est_cost_is_estimate: true,
         cost_label: format!(
-            "{ESTIMATE_COST_LABEL} Tổng cho {} người.{}",
+            "{ESTIMATE_COST_LABEL} Tổng cho {} người.{unknown_price_note}",
             request.travelers,
-            if days
-                .iter()
-                .flat_map(|d| &d.items)
-                .any(|i| i.est_cost.is_none())
-            {
-                " Chưa gồm các địa điểm chưa rõ giá."
-            } else {
-                ""
-            }
         ),
         source_quality_note,
         days,
@@ -1222,41 +1228,32 @@ pub fn build_grounded_itinerary(
     hydrate_selected_itinerary(request, destination_name, places, &selected_days)
 }
 
-/// Most days (up to `cap`) the deterministic planner fills without repeating a Place, where
-/// every day has at least one meal and one sightseeing/cafe stop. 0 when not even one day fits.
-pub fn max_itinerary_days(
-    request: &GenerateItineraryRequest,
-    places: &[PlaceRecord],
-    cap: u8,
-) -> u8 {
-    let type_of: HashMap<&str, PlaceType> = places
-        .iter()
-        .map(|p| (p.place_id.as_str(), p.place_type))
-        .collect();
-    let day_is_filled = |day: &SelectedDaySlots| {
-        let has = |wanted: &[PlaceType]| {
-            day.items.iter().any(|slot| {
-                type_of
-                    .get(slot.place_id.as_str())
-                    .is_some_and(|t| wanted.contains(t))
-            })
-        };
-        has(&[PlaceType::Eating]) && has(&[PlaceType::Sightseeing, PlaceType::Cafe])
+/// Most days (up to `cap`) the deterministic planner fills without repeating a Place: every day
+/// takes one fresh meal and one fresh sightseeing/cafe stop, so the smaller pool sets the limit.
+/// 0 when not even one day fits. `places` must already be lodging-filtered.
+pub fn max_itinerary_days(places: &[PlaceRecord], cap: u8) -> u8 {
+    let count = |types: &[PlaceType]| {
+        places
+            .iter()
+            .filter(|p| types.contains(&p.place_type))
+            .count()
     };
-    // shortcut: replans once per day count (cap is 14); switch to a count formula if Places grow large.
-    (1..=cap)
-        .take_while(|&days| {
-            let trial = GenerateItineraryRequest {
-                days,
-                ..request.clone()
-            };
-            plan_grounded_days(&trial, places).is_some_and(|plan| plan.iter().all(day_is_filled))
-        })
-        .last()
-        .unwrap_or(0)
+    // shortcut: ignores time windows (a stop longer than a half-day never fits); fine while
+    // durations stay under ~4 h, revisit if such Places are ingested.
+    let days = count(&[PlaceType::Eating]).min(count(&[PlaceType::Sightseeing, PlaceType::Cafe]));
+    u8::try_from(days).unwrap_or(u8::MAX).min(cap)
 }
 
-fn plan_grounded_days(
+/// ADR-0004 (amended): drops lodging outside the `BudgetMode`. Returns true when that removed
+/// every lodging, so a multi-day trip has no allowed night stop.
+pub fn retain_allowed_lodging(places: &mut Vec<PlaceRecord>, budget_mode: BudgetMode) -> bool {
+    let is_lodging = |p: &PlaceRecord| p.place_type == PlaceType::Lodging;
+    let had_lodging = places.iter().any(is_lodging);
+    places.retain(|p| !is_lodging(p) || budget_mode.allows_lodging_tier(p.budget_tier));
+    had_lodging && !places.iter().any(is_lodging)
+}
+
+pub(crate) fn plan_grounded_days(
     request: &GenerateItineraryRequest,
     places: &[PlaceRecord],
 ) -> Option<Vec<SelectedDaySlots>> {
@@ -1269,15 +1266,6 @@ fn plan_grounded_days(
     let eating = places_of_type(places, PlaceType::Eating);
     let cafes = places_of_type(places, PlaceType::Cafe);
     let lodging = places_of_type(places, PlaceType::Lodging);
-    let opposite_tier = match request.budget_mode {
-        BudgetMode::Saving => BudgetTier::Comfort,
-        BudgetMode::Comfort => BudgetTier::Saving,
-    };
-    let dinner_options: Vec<&PlaceRecord> = eating
-        .iter()
-        .copied()
-        .filter(|p| p.budget_tier != opposite_tier)
-        .collect();
 
     let lodging_ctx = ScoringContext {
         budget_mode: request.budget_mode,
@@ -1311,13 +1299,20 @@ fn plan_grounded_days(
         // since a repeat may not fill the gap.
         let later_days = usize::from(request.days - day_number);
         let afternoon_end = Some(AFTERNOON_END_MINS);
-        let spare_sightseeing = fresh_count(&sightseeing, &ctx.trip_used) > later_days;
-        let afternoon_fallback = spare_sightseeing.then_some(sightseeing.as_slice());
-        ctx.push_slot(slots, afternoon, &cafes, afternoon_fallback, afternoon_end);
+        // The afternoon stop is this day's activity when the morning had none; otherwise it is
+        // optional and only takes a sightseeing/cafe Place that no later day needs.
+        let had_activity = !slots.is_empty() && slots[0].time_slot == morning;
+        let fresh_activities =
+            fresh_count(&sightseeing, &ctx.trip_used) + fresh_count(&cafes, &ctx.trip_used);
+        if !had_activity || fresh_activities > later_days {
+            let spare_sightseeing =
+                !had_activity || fresh_count(&sightseeing, &ctx.trip_used) > later_days;
+            let afternoon_fallback = spare_sightseeing.then_some(sightseeing.as_slice());
+            ctx.push_slot(slots, afternoon, &cafes, afternoon_fallback, afternoon_end);
+        }
         ctx.fill_slot(slots, afternoon, &sightseeing, AFTERNOON_END_MINS);
-        // Dinner also never comes from the opposite-end BudgetTier.
         if fresh_count(&eating, &ctx.trip_used) > later_days {
-            ctx.push_slot(slots, TimeSlot::Evening, &dinner_options, None, None);
+            ctx.push_slot(slots, TimeSlot::Evening, &eating, None, None);
         }
         if let Some(lodging_place) = chosen_lodging.filter(|_| day_number < request.days) {
             planned_slots.push(SelectedSlot {
@@ -1371,6 +1366,7 @@ mod tests {
             price_min: Some(30_000),
             price_max: Some(40_000),
             avg_duration_mins: 45,
+            duration_is_estimate: false,
             lat: 11.94,
             lng: 108.43,
             cluster_id: Some(1),

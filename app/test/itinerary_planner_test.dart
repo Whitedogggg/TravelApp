@@ -694,6 +694,61 @@ void main() {
     expect(find.text('Bắt đầu lúc 08:06'), findsOneWidget);
     expect(find.text('Bắt đầu lúc 11:30'), findsOneWidget);
   });
+
+  testWidgets(
+      'Unknown price and estimated duration are shown honestly, with a note on start times',
+      (WidgetTester tester) async {
+    final fakeClient = FakeItineraryApiClient(
+      response: Itinerary.fromJson({
+        'destination_id': 'da-lat',
+        'destination_name': 'Đà Lạt',
+        'days_count': 1,
+        'budget_mode': 'saving',
+        'preferences': <String>[],
+        'currency': 'VND',
+        'total_est_cost': 0,
+        'cost_breakdown': {'food': 0, 'tickets': 0, 'movement': 0, 'lodging': 0},
+        'est_cost_is_estimate': true,
+        'cost_label': 'Chi phí ước tính tham khảo. Chưa gồm 1 địa điểm chưa rõ giá.',
+        'days': [
+          {
+            'day_number': 1,
+            'day_est_cost': 0,
+            'cost_breakdown': {'food': 0, 'tickets': 0, 'movement': 0, 'lodging': 0},
+            'items': [
+              {
+                'order': 1,
+                'time_slot': 'morning',
+                'start_time': '08:00',
+                'place_id': 'osm-quan',
+                'name': 'Quán OSM',
+                'place_type': 'eating',
+                // Ingestion default tier for an unknown price: never shown as fact.
+                'budget_tier': 'moderate',
+                'lat': 11.94,
+                'lng': 108.44,
+                'avg_duration_mins': 45,
+                'duration_is_estimate': true,
+                'movement_est_cost': 0,
+                'movement_mode': 'none',
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    await tester.pumpWidget(TravelApp(apiClient: fakeClient));
+    await tester.ensureVisible(find.text('Tạo lịch trình'));
+    await tester.tap(find.text('Tạo lịch trình'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Chưa rõ giá'), findsWidgets);
+    expect(find.textContaining('Mức giá: Vừa'), findsNothing);
+    expect(find.textContaining('khoảng 45 phút (ước tính chung)'), findsOneWidget);
+    expect(find.textContaining('Chưa gồm 1 địa điểm chưa rõ giá'), findsOneWidget);
+    expect(find.textContaining('thời lượng ước tính chung'), findsOneWidget);
+  });
 }
 
 class _CompleterApiClient implements ItineraryApiClient {

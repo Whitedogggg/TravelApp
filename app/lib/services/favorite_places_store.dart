@@ -17,6 +17,7 @@ class FavoritePlace {
     required this.priceMin,
     required this.priceMax,
     required this.avgDurationMins,
+    this.durationIsEstimate = false,
     required this.lat,
     required this.lng,
     this.verificationStatus = ReviewVerificationStatus.unverified,
@@ -34,6 +35,7 @@ class FavoritePlace {
   final int? priceMin;
   final int? priceMax;
   final int? avgDurationMins;
+  final bool durationIsEstimate;
   final double lat;
   final double lng;
   final ReviewVerificationStatus verificationStatus;
@@ -56,6 +58,7 @@ class FavoritePlace {
       priceMin: item.priceMin,
       priceMax: item.priceMax,
       avgDurationMins: item.avgDurationMins,
+      durationIsEstimate: item.durationIsEstimate,
       lat: item.lat,
       lng: item.lng,
       verificationStatus: item.reviewSummary?.verificationStatus ??
@@ -81,6 +84,7 @@ class FavoritePlace {
       priceMin: place.priceMin,
       priceMax: place.priceMax,
       avgDurationMins: place.avgDurationMins,
+      durationIsEstimate: place.durationIsEstimate,
       lat: place.lat,
       lng: place.lng,
       verificationStatus: place.verificationStatus,
@@ -100,6 +104,7 @@ class FavoritePlace {
       priceMin: priceMin,
       priceMax: priceMax,
       avgDurationMins: avgDurationMins,
+      durationIsEstimate: durationIsEstimate,
       lat: lat,
       lng: lng,
       verificationStatus: verificationStatus,
@@ -121,6 +126,7 @@ class FavoritePlace {
       priceMin: (json['price_min'] as num?)?.toInt(),
       priceMax: (json['price_max'] as num?)?.toInt(),
       avgDurationMins: (json['avg_duration_mins'] as num?)?.toInt(),
+      durationIsEstimate: json['duration_is_estimate'] as bool? ?? false,
       lat: (json['lat'] as num).toDouble(),
       lng: (json['lng'] as num).toDouble(),
       verificationStatus: rawStatus != null
@@ -141,6 +147,7 @@ class FavoritePlace {
         'price_min': priceMin,
         'price_max': priceMax,
         'avg_duration_mins': avgDurationMins,
+        if (durationIsEstimate) 'duration_is_estimate': true,
         'lat': lat,
         'lng': lng,
         'verification_status': verificationStatus.wireValue,

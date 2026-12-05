@@ -1211,6 +1211,69 @@ void main() {
   );
 
   testWidgets(
+    'A TikTok Review without thumbnail or caption shows an intentional poster, not a blank card',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      ReviewFeedItem tiktok(String id) => ReviewFeedItem.fromJson({
+            'place_id': 'dl-banh-can',
+            'place_name': 'Quán Bánh Căn',
+            'lat': 11.94,
+            'lng': 108.43,
+            'review_id': 'rev-$id',
+            'source_url': 'https://www.tiktok.com/@an_vat_cao_nguyen/video/$id',
+            'attribution': '@an_vat_cao_nguyen (TikTok)',
+            'verification_status': 'unverified',
+            'cleaned_summary': '',
+            'highlighted_foods': <String>[],
+            'cost_tips': <String>[],
+            'experience_notes': <String>[],
+            'is_sample': false,
+            'embed_id': id,
+          });
+      final apiClient = _FakeRailApiClient(
+        destinationReviews: {
+          'da-lat': DestinationReviewsPage(
+            destinationId: 'da-lat',
+            totalCount: 2,
+            hasMore: false,
+            requiresNetwork: true,
+            items: [tiktok('7301234567890123456'), tiktok('7301234567890123457')],
+          ),
+        },
+      );
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: TravelApp(
+            apiClient: apiClient,
+            destinationsApiClient: apiClient,
+            reviewsApiClient: apiClient,
+            favoritePlacesStore: InMemoryFavoritePlacesStore(),
+            videoControllerFactory: _FakeVideoControllerFactory(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Video'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('video-thumbnail-0')), findsNothing);
+      final poster = find.byKey(const Key('video-poster-0'));
+      expect(poster, findsOneWidget);
+      expect(
+        find.descendant(of: poster, matching: find.text('Video TikTok')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
     'A Place opened from Video without a DB summary shows no duration, price or review counts',
     (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues({});

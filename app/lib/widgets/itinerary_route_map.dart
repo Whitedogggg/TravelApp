@@ -256,8 +256,9 @@ class _ItineraryRouteMapState extends State<ItineraryRouteMap> {
     final item = stop.item;
     final details = [
       'Ngày ${stop.dayNumber} • #${item.order} (${item.timeSlot.displayLabel})',
-      'Loại: ${item.placeType.displayLabel} • ${item.budgetTier.priceLabel}',
-      'Thời lượng ước tính: ${item.avgDurationMins} phút',
+      'Loại: ${item.placeType.displayLabel} • '
+          '${placePriceLabel(item.budgetTier, item.priceMin, item.priceMax, widget.itinerary.currency)}',
+      'Thời lượng: ${placeDurationLabel(item.avgDurationMins, isEstimate: item.durationIsEstimate)}',
       if (item.distanceFromPrevKm != null)
         'Cách điểm trước: ${item.distanceFromPrevKm!.toStringAsFixed(2)} km',
       if (item.estCost != null)

@@ -185,7 +185,7 @@ async fn comfort_still_reaches_saving_tier_dinner_and_favored_extra_stops() {
     sqlx::query(
         "INSERT INTO places (place_id, destination_id, name, place_type, budget_tier, est_cost, avg_duration_mins, coords, tags) VALUES \
          ($1 || '-view', $1, 'Comfort View', 'sightseeing', 'comfort', 200000, 60, ST_SetSRID(ST_MakePoint(108.0, 12.0), 4326)::geography, '{}'), \
-         ($1 || '-photo', $1, 'Photo Spot', 'sightseeing', 'saving', 10000, 60, ST_SetSRID(ST_MakePoint(108.0, 12.0), 4326)::geography, '{nice_views,rest}'), \
+         ($1 || '-favored', $1, 'Favored Sight', 'sightseeing', 'saving', 10000, 60, ST_SetSRID(ST_MakePoint(108.0, 12.0), 4326)::geography, '{nice_views,rest}'), \
          ($1 || '-eat-1', $1, 'Eat One', 'eating', 'saving', 40000, 45, ST_SetSRID(ST_MakePoint(108.001, 12.0), 4326)::geography, '{}'), \
          ($1 || '-eat-2', $1, 'Eat Two', 'eating', 'saving', 45000, 45, ST_SetSRID(ST_MakePoint(108.002, 12.0), 4326)::geography, '{}')",
     )
@@ -207,7 +207,7 @@ async fn comfort_still_reaches_saving_tier_dinner_and_favored_extra_stops() {
         .iter()
         .map(|i| i["place_id"].as_str().unwrap())
         .collect();
-    assert!(ids.contains(&"test-cr-scoring-only-photo"), "{ids:?}");
+    assert!(ids.contains(&"test-cr-scoring-only-favored"), "{ids:?}");
     assert!(
         items
             .iter()

@@ -270,6 +270,7 @@ class ItineraryItem {
     required this.lat,
     required this.lng,
     required this.avgDurationMins,
+    this.durationIsEstimate = false,
     required this.estCost,
     required this.priceMin,
     required this.priceMax,
@@ -293,6 +294,9 @@ class ItineraryItem {
   final double lat;
   final double lng;
   final int avgDurationMins;
+
+  /// The duration is a general ingestion default, not one stated for this Place.
+  final bool durationIsEstimate;
   /// Null when the Place price is unknown (often for real OSM Places).
   final int? estCost;
   final int? priceMin;
@@ -319,6 +323,7 @@ class ItineraryItem {
       lat: (json['lat'] as num).toDouble(),
       lng: (json['lng'] as num).toDouble(),
       avgDurationMins: (json['avg_duration_mins'] as num).toInt(),
+      durationIsEstimate: json['duration_is_estimate'] as bool? ?? false,
       estCost: estCost,
       priceMin: (json['price_min'] as num?)?.toInt() ?? estCost,
       priceMax: (json['price_max'] as num?)?.toInt() ?? estCost,
@@ -344,6 +349,7 @@ class ItineraryItem {
         'lat': lat,
         'lng': lng,
         'avg_duration_mins': avgDurationMins,
+        if (durationIsEstimate) 'duration_is_estimate': true,
         if (estCost != null) 'est_cost': estCost,
         if (priceMin != null) 'price_min': priceMin,
         if (priceMax != null) 'price_max': priceMax,
@@ -489,3 +495,26 @@ String formatPriceRange(int minPrice, int maxPrice, String currency) {
   }
   return '${formatCurrency(minPrice, currency)} – ${formatCurrency(maxPrice, currency)}';
 }
+
+/// Price line for a Place: its `BudgetTier` and range only when the price is known. An unknown
+/// price shows "Chưa rõ giá" because its `BudgetTier` is then an ingestion default, not a fact.
+String placePriceLabel(
+  BudgetTier? tier,
+  int? priceMin,
+  int? priceMax,
+  String currency,
+) {
+  if (priceMin == null || priceMax == null) return 'Chưa rõ giá';
+  final range = 'Khoảng giá: ${formatPriceRange(priceMin, priceMax, currency)}';
+  return tier == null ? range : '${tier.priceLabel} • $range';
+}
+
+/// Visit duration, or null when unknown; a defaulted duration reads as a general estimate.
+String? placeDurationLabel(int? mins, {bool isEstimate = false}) {
+  if (mins == null || mins <= 0) return null;
+  return isEstimate ? 'khoảng $mins phút (ước tính chung)' : '$mins phút';
+}
+
+/// Shown once on an Itinerary when any stop's start time builds on an estimated duration.
+const estimatedDurationNote =
+    'Giờ bắt đầu dựa trên thời lượng ước tính chung cho một số điểm dừng.';

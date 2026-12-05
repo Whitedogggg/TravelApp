@@ -95,6 +95,7 @@ class PlaceSummary {
     required this.priceMin,
     required this.priceMax,
     required this.avgDurationMins,
+    this.durationIsEstimate = false,
     required this.lat,
     required this.lng,
     required this.verifiedReviewCount,
@@ -112,6 +113,7 @@ class PlaceSummary {
   final int? priceMin;
   final int? priceMax;
   final int? avgDurationMins;
+  final bool durationIsEstimate;
   final double lat;
   final double lng;
   final int? verifiedReviewCount;
@@ -132,6 +134,7 @@ class PlaceSummary {
       priceMin: item.priceMin,
       priceMax: item.priceMax,
       avgDurationMins: item.avgDurationMins,
+      durationIsEstimate: item.durationIsEstimate,
       lat: item.lat,
       lng: item.lng,
       verifiedReviewCount:
@@ -154,6 +157,7 @@ class PlaceSummary {
       priceMin: (json['price_min'] as num?)?.toInt() ?? estCost,
       priceMax: (json['price_max'] as num?)?.toInt() ?? estCost,
       avgDurationMins: (json['avg_duration_mins'] as num).toInt(),
+      durationIsEstimate: json['duration_is_estimate'] as bool? ?? false,
       lat: (json['lat'] as num).toDouble(),
       lng: (json['lng'] as num).toDouble(),
       verifiedReviewCount: (json['verified_review_count'] as num).toInt(),

@@ -392,7 +392,7 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
             child: const LottieStateView(
               state: LottieVisualState.loading,
               title: 'Đang tải Video Review...',
-              subtitle: 'Đang nạp Review có nguồn và attribution từ máy chủ.',
+              subtitle: 'Đang nạp Review kèm nguồn gốc từ máy chủ.',
             ),
           ),
         ),
@@ -507,9 +507,8 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
   String _formatPlaceMetadata(ReviewFeedItem item) {
     final parts = <String>[
       if (item.placeType != null) item.placeType!.displayLabel,
-      if (item.budgetTier != null) item.budgetTier!.priceLabel,
-      if (item.estCost != null)
-        'Ước tính tham khảo: ${formatPriceRange(item.estCost!, item.estCost!, 'VND')}',
+      if (item.placeId != null)
+        placePriceLabel(item.budgetTier, item.estCost, item.estCost, 'VND'),
     ];
     return parts.join(' • ');
   }
@@ -646,19 +645,52 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
     );
   }
 
+  Widget _buildPoster(BuildContext context, int index, ReviewFeedItem item) {
+    final theme = Theme.of(context);
+    return DecoratedBox(
+      key: Key('video-poster-$index'),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF0B1E34), Color(0xFF3B1F4A), Color(0xFF050D1A)],
+        ),
+      ),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.play_circle_fill_rounded,
+              size: 64,
+              color: Colors.white70,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              item.embedId != null ? 'Video TikTok' : 'Video Review',
+              style: theme.textTheme.labelLarge?.copyWith(color: Colors.white70),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildPage(BuildContext context, int index, ReviewFeedItem item) {
     final isPlayable = _playbackUrl(item) != null;
     final isActive = index == _activeIndex && _activeController != null;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
+    // Real TikTok Reviews may lack an oEmbed thumbnail: show a designed poster, not a blank.
+    final poster = isPlayable ? _buildPoster(context, index, item) : null;
     final thumbnail = item.thumbnailUrl == null
-        ? null
+        ? poster
         : Image.network(
             item.thumbnailUrl!,
             key: Key('video-thumbnail-$index'),
             fit: BoxFit.cover,
             color: Colors.black.withValues(alpha: 0.35),
             colorBlendMode: BlendMode.darken,
-            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+            errorBuilder: (_, _, _) => poster ?? const SizedBox.shrink(),
           );
 
     return Stack(
@@ -698,16 +730,7 @@ class _ReviewVideoFeedState extends State<ReviewVideoFeed>
                         ),
                       ],
                     )
-                  : thumbnail ??
-                      (isPlayable
-                          ? const Center(
-                              child: Icon(
-                                Icons.play_circle_outline,
-                                size: 56,
-                                color: Colors.white54,
-                              ),
-                            )
-                          : null),
+                  : thumbnail,
             ),
           ),
         ),

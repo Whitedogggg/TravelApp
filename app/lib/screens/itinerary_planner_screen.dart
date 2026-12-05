@@ -1077,6 +1077,16 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                       style: const TextStyle(fontSize: 12),
                     ),
                   ),
+                if (itinerary.days
+                    .expand((day) => day.items)
+                    .any((item) => item.durationIsEstimate))
+                  const Padding(
+                    padding: EdgeInsets.only(top: 4),
+                    child: Text(
+                      estimatedDurationNote,
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
                 if (itinerary.sourceQualityNote != null &&
                     itinerary.sourceQualityNote!.isNotEmpty)
                   Container(
@@ -1209,10 +1219,8 @@ class _ItineraryPlannerScreenState extends State<ItineraryPlannerScreen> {
                                 ],
                                 const SizedBox(height: 2),
                                 Text(
-                                  '${item.timeSlot.displayLabel} • ${item.placeType.displayLabel} • '
-                                  '${item.budgetTier.priceLabel}\n'
-                                  '${item.priceMin != null && item.priceMax != null ? 'Khoảng giá: ${formatPriceRange(item.priceMin!, item.priceMax!, currency)} • ' : ''}'
-                                  '${item.avgDurationMins} phút'
+                                  '${item.timeSlot.displayLabel} • ${item.placeType.displayLabel}\n'
+                                  '${[placePriceLabel(item.budgetTier, item.priceMin, item.priceMax, currency), ?placeDurationLabel(item.avgDurationMins, isEstimate: item.durationIsEstimate)].join(' • ')}'
                                   '${item.distanceFromPrevKm != null ? ' • Cách điểm trước: ${item.distanceFromPrevKm!.toStringAsFixed(2)} km' : ''}'
                                   '${item.movementEstCost > 0 ? '\nDi chuyển (${item.movementMode.displayLabel}): +${formatCurrency(item.movementEstCost, currency)}' : ''}',
                                   style: theme.textTheme.bodySmall,
@@ -1546,8 +1554,8 @@ class _DestinationPlacesSheetState extends State<_DestinationPlacesSheet> {
                                       child: ListTile(
                                         title: Text(place.name),
                                         subtitle: Text(
-                                          '${place.placeType.displayLabel} • ${place.budgetTier.priceLabel}\n'
-                                          '${place.priceMin != null && place.priceMax != null ? 'Khoảng giá: ${formatPriceRange(place.priceMin!, place.priceMax!, 'VND')} • ' : ''}${place.avgDurationMins} phút\n'
+                                          '${place.placeType.displayLabel}\n'
+                                          '${[placePriceLabel(place.budgetTier, place.priceMin, place.priceMax, 'VND'), ?placeDurationLabel(place.avgDurationMins, isEstimate: place.durationIsEstimate)].join(' • ')}\n'
                                           'Review: ${place.verifiedReviewCount} đã kiểm chứng / ${place.unverifiedReviewCount} chưa kiểm chứng'
                                           '${place.isSample ? '\n$sampleDataLabel' : ''}',
                                         ),

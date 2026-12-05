@@ -76,10 +76,9 @@ class PlaceSummaryHeaderAndMeta extends StatelessWidget {
     final theme = Theme.of(context);
     final metaParts = <String>[
       place.placeType.displayLabel,
-      place.budgetTier.priceLabel,
-      if ((place.avgDurationMins ?? 0) > 0) '${place.avgDurationMins} phút',
-      if (place.priceMin != null && place.priceMax != null)
-        formatPriceRange(place.priceMin!, place.priceMax!, 'VND'),
+      placePriceLabel(place.budgetTier, place.priceMin, place.priceMax, 'VND'),
+      ?placeDurationLabel(place.avgDurationMins,
+          isEstimate: place.durationIsEstimate),
     ];
     final reviewParts = <String>[
       if ((place.verifiedReviewCount ?? 0) > 0 ||

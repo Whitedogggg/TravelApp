@@ -76,22 +76,26 @@ class ReviewFeedItem {
       return null;
     }
 
-    // Fields the feed does not carry stay null instead of placeholder values.
+    // Facts come from [fallbackPlace] only when it is this same Place, never borrowed from
+    // another one; fields the feed does not carry stay null instead of placeholder values.
+    final same = fallbackPlace?.placeId == resolvedId ? fallbackPlace : null;
     return PlaceSummary(
       placeId: resolvedId,
       name: resolvedName,
-      placeType: placeType ?? fallbackPlace?.placeType ?? PlaceType.sightseeing,
-      budgetTier: budgetTier ?? fallbackPlace?.budgetTier ?? BudgetTier.saving,
-      estCost: estCost ?? fallbackPlace?.estCost,
-      priceMin: fallbackPlace?.priceMin,
-      priceMax: fallbackPlace?.priceMax,
-      avgDurationMins: fallbackPlace?.avgDurationMins,
+      placeType: placeType ?? same?.placeType ?? PlaceType.sightseeing,
+      // Only displayed next to a known price (see placePriceLabel).
+      budgetTier: budgetTier ?? same?.budgetTier ?? BudgetTier.moderate,
+      estCost: estCost ?? same?.estCost,
+      priceMin: same?.priceMin,
+      priceMax: same?.priceMax,
+      avgDurationMins: same?.avgDurationMins,
+      durationIsEstimate: same?.durationIsEstimate ?? false,
       lat: resolvedLat,
       lng: resolvedLng,
-      verifiedReviewCount: fallbackPlace?.verifiedReviewCount,
-      unverifiedReviewCount: fallbackPlace?.unverifiedReviewCount,
+      verifiedReviewCount: same?.verifiedReviewCount,
+      unverifiedReviewCount: same?.unverifiedReviewCount,
       verificationStatus: verificationStatus,
-      isSample: isSample || (fallbackPlace?.isSample ?? false),
+      isSample: isSample || (same?.isSample ?? false),
     );
   }
 

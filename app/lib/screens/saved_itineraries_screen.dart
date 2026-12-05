@@ -318,9 +318,10 @@ class _SavedItinerariesScreenState extends State<SavedItinerariesScreen> {
 
   Widget _buildFavoritePlaceCard(ThemeData theme, FavoritePlace place) {
     final priceAndDuration = <String>[
-      if (place.priceMin != null && place.priceMax != null)
-        'Khoảng giá: ${formatPriceRange(place.priceMin!, place.priceMax!, place.currency)}',
-      if ((place.avgDurationMins ?? 0) > 0) '${place.avgDurationMins} phút',
+      placePriceLabel(
+          place.budgetTier, place.priceMin, place.priceMax, place.currency),
+      ?placeDurationLabel(place.avgDurationMins,
+          isEstimate: place.durationIsEstimate),
     ].join(' • ');
     return GlassSurface(
       padding: const EdgeInsets.all(14),
@@ -344,7 +345,7 @@ class _SavedItinerariesScreenState extends State<SavedItinerariesScreen> {
                 const SizedBox(height: 4),
                 Text(
                   '${place.destinationName != null ? '${place.destinationName} • ' : ''}'
-                  '${place.placeType.displayLabel} • ${place.budgetTier.priceLabel}',
+                  '${place.placeType.displayLabel}',
                   style: theme.textTheme.bodySmall,
                 ),
                 const SizedBox(height: 2),

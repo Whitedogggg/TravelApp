@@ -54,6 +54,8 @@ const _review = ReviewFeedItem(
   placeName: 'Quán Bún Bò Mẫu',
   placeType: PlaceType.sightseeing,
   budgetTier: BudgetTier.comfort,
+  // A BudgetTier label is only shown next to a known price.
+  estCost: 40000,
   lat: 11.9416,
   lng: 108.4419,
 );
